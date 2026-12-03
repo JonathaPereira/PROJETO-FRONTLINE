@@ -1,0 +1,122 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://src/systems/mission/core_machine.gd" id="1_core"]
+[ext_resource type="Shader" path="res://assets/shaders/hazard_metal.gdshader" id="2_hazard"]
+[ext_resource type="Shader" path="res://assets/shaders/energy_shield.gdshader" id="3_shield"]
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_base"]
+height = 3.6
+radius = 2.1
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_pedestal"]
+top_radius = 1.85
+bottom_radius = 2.35
+height = 0.9
+radial_segments = 8
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_pedestal"]
+shader = ExtResource("2_hazard")
+shader_parameter/base_metal = Vector3(0.22, 0.25, 0.31)
+shader_parameter/hazard_yellow = Vector3(0.92, 0.66, 0.12)
+shader_parameter/stripe_height = 0.32
+
+[sub_resource type="BoxMesh" id="BoxMesh_strut"]
+size = Vector3(0.32, 2.7, 0.32)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_strut"]
+albedo_color = Color(0.26, 0.30, 0.36, 1)
+metallic = 0.7
+roughness = 0.35
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_crystal"]
+top_radius = 0.58
+bottom_radius = 0.82
+height = 2.6
+radial_segments = 6
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_crystal"]
+albedo_color = Color(0.18, 0.85, 1, 1)
+emission_enabled = true
+emission = Color(0.18, 0.85, 1, 1)
+emission_energy_multiplier = 1.8
+
+[sub_resource type="TorusMesh" id="TorusMesh_ring_upper"]
+inner_radius = 1.05
+outer_radius = 1.24
+
+[sub_resource type="TorusMesh" id="TorusMesh_ring_lower"]
+inner_radius = 1.28
+outer_radius = 1.48
+
+[sub_resource type="SphereMesh" id="SphereMesh_dome"]
+radius = 3.6
+height = 7.2
+radial_segments = 28
+rings = 16
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_dome"]
+shader = ExtResource("3_shield")
+shader_parameter/shield_color = Color(0.18, 0.85, 1, 0.88)
+shader_parameter/pulse_intensity = 0.0
+
+[node name="CoreMachine" type="StaticBody3D"]
+collision_layer = 16
+collision_mask = 0
+script = ExtResource("1_core")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)
+shape = SubResource("CylinderShape3D_base")
+
+[node name="Pedestal" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+mesh = SubResource("CylinderMesh_pedestal")
+material_override = SubResource("ShaderMaterial_pedestal")
+
+[node name="StrutNE" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.965926, 0, -0.258819, 0.0669873, 0.965926, 0.25, 0.25, -0.258819, 0.933013, 1.35, 1.65, -1.35)
+mesh = SubResource("BoxMesh_strut")
+material_override = SubResource("StandardMaterial3D_strut")
+
+[node name="StrutNW" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.965926, 0, 0.258819, -0.0669873, 0.965926, 0.25, -0.25, -0.258819, 0.933013, -1.35, 1.65, -1.35)
+mesh = SubResource("BoxMesh_strut")
+material_override = SubResource("StandardMaterial3D_strut")
+
+[node name="StrutSE" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.965926, 0, 0.258819, 0.0669873, 0.965926, -0.25, -0.25, 0.258819, 0.933013, 1.35, 1.65, 1.35)
+mesh = SubResource("BoxMesh_strut")
+material_override = SubResource("StandardMaterial3D_strut")
+
+[node name="StrutSW" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.965926, 0, -0.258819, -0.0669873, 0.965926, -0.25, 0.25, 0.258819, 0.933013, -1.35, 1.65, 1.35)
+mesh = SubResource("BoxMesh_strut")
+material_override = SubResource("StandardMaterial3D_strut")
+
+[node name="CoreCrystal" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.1, 0)
+mesh = SubResource("CylinderMesh_crystal")
+material_override = SubResource("StandardMaterial3D_crystal")
+
+[node name="RingUpper" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.939693, 0.34202, 0, -0.34202, 0.939693, 0, 2.75, 0)
+mesh = SubResource("TorusMesh_ring_upper")
+material_override = SubResource("StandardMaterial3D_strut")
+
+[node name="RingLower" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.939693, -0.34202, 0, 0.34202, 0.939693, 0, 0, 0, 1, 0, 1.65, 0)
+mesh = SubResource("TorusMesh_ring_lower")
+material_override = SubResource("StandardMaterial3D_strut")
+
+[node name="CoreLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.1, 0)
+light_color = Color(0.16, 0.88, 1, 1)
+light_energy = 3.8
+omni_range = 18.0
+
+[node name="ShieldDome" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
+mesh = SubResource("SphereMesh_dome")
+material_override = SubResource("ShaderMaterial_dome")
+
+[node name="ServerSync" type="MultiplayerSynchronizer" parent="."]

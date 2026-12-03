@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EquipmentData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/equipment_data.gd" id="1_equip"]
+
+[resource]
+script = ExtResource("1_equip")
+id = &"frag_grenade"
+display_name = "Granada de Fragmentação"
+description = "Explosivo tático de área contra grupos e artilheiros atrás de coberturas."
+equipment_type = 0
+tags = Array[StringName]([&"explosivo", &"aoe"])
+scrap_cost = 0
+cooldown = 8.0
+max_charges = 1
+duration = 0.0
+effect_radius = 5.0
+effect_power = 85.0

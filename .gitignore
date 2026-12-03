@@ -1,0 +1,19 @@
+# Godot 4+ ignores
+.godot/
+*.translation
+export_presets.cfg
+
+# Imported / generated caches
+.import/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+.vscode/
+.idea/
+
+# Builds & logs
+builds/
+*.log

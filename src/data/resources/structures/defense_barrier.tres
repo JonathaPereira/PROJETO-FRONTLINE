@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="StructureData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/structure_data.gd" id="1_struct"]
+
+[resource]
+script = ExtResource("1_struct")
+id = &"defense_barrier"
+display_name = "Barreira Defensiva"
+structure_type = 4
+tags = Array[StringName]([&"barreira", &"cobertura"])
+blocks_navigation = true
+supports_manual_control = false
+scene_path = "res://src/systems/turrets/defense_barrier.tscn"
+scrap_cost = 45
+max_health = 420.0
+footprint_size = Vector2(3.6, 1.8)
+base_damage = 0.0
+attack_range = 0.0
+fire_rate = 0.0
+max_upgrade_level = 1
+overload_cooldown = 0.0

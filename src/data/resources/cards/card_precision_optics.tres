@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="CardData" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://src/data/schemas/stat_modifier_data.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("2_mod")
+target_domain = &"weapon"
+stat_key = &"damage_mult"
+operation = 1
+value = 0.24
+granted_tags = Array[StringName]([])
+required_tags = Array[StringName]([])
+
+[sub_resource type="Resource" id="Resource_mod2"]
+script = ExtResource("2_mod")
+target_domain = &"weapon"
+stat_key = &"pierce_count"
+operation = 0
+value = 1.0
+granted_tags = Array[StringName]([])
+required_tags = Array[StringName]([])
+
+[resource]
+script = ExtResource("1_card")
+id = &"card_precision_optics"
+display_name = "Ótica de Precisão"
+description = "+24% de dano de arma e +1 perfuração adicional nos disparos."
+category = 0
+rarity = 2
+synergy_tags = Array[StringName]([&"pierce"])
+required_tags = Array[StringName]([])
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1"), SubResource("Resource_mod2")])
+max_stacks = 2
+drop_weight = 0.80

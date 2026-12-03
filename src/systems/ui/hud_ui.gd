@@ -1,0 +1,1999 @@
+class_name HUDUI
+extends Control
+## HUD sci-fi militar completo (Etapa 5): indicadores direcionais de borda, timer 30s com skip,
+## prompts contextuais dinâmicos, suporte completo a controle Xbox, seleção 1-de-3 e menu de pausa.
+
+signal return_to_lobby_pressed
+
+const BUILD_COSTS: Array[int] = [75, 135, 95, 45]
+const BUILD_NAMES: Array[String] = ["METRALH.", "CANHÃO", "GELO", "BARREIRA"]
+const WEAPON_SHORT_NAMES: Array[String] = ["ASSALTO", "PLASMA", "GRANADAS", "SNIPER"]
+const WEAPON_ROLE_TAGS: Array[String] = ["BALÍSTICO", "ENERGIA", "EXPLOSIVO AoE", "PERFURANTE"]
+const WEAPON_ACCENT_COLORS: Array[Color] = [
+	Color(0.96, 0.72, 0.14),
+	Color(0.18, 0.85, 0.98),
+	Color(1.00, 0.48, 0.15),
+	Color(0.90, 0.95, 1.00),
+]
+const WEAPON_ICON_IDS: Array[StringName] = [&"assault", &"plasma", &"grenade_launcher", &"sniper"]
+const BUILD_ICON_IDS: Array[StringName] = [&"auto_turret", &"cannon_turret", &"freeze_turret", &"defense_barrier"]
+
+var _match_world: MatchWorld = null
+var _alert_timer: float = 0.0
+var _delta_timer: float = 0.0
+var _current_wallet: int = 160
+var _latest_scoreboard: Array[Dictionary] = []
+var _current_phase_id: int = WaveDirector.Phase.PREPARATION
+var _current_timer_left: float = 30.0
+var _offered_card_ids: Array[StringName] = []
+var _card_buttons: Array[Button] = []
+var _damage_flash_alpha: float = 0.0
+var _options_panel: OptionsPanel = null
+var _pause_options_btn: Button = null
+var _turret_cap_lbl: Label = null
+var _turret_cap_sub_lbl: Label = null
+var _zoom_badge_lbl: Label = null
+var _last_known_turret_cap: int = 2
+var _radio_panel: PanelContainer = null
+var _radio_speaker_lbl: Label = null
+var _radio_msg_lbl: Label = null
+var _radio_timer: float = 0.0
+var _story_obj_lbl: Label = null
+var pause_tabs: TabContainer = null
+var _pause_guide_grid: GridContainer = null
+var _pause_mode_badge: Label = null
+var _pause_toggle_device_btn: Button = null
+var _pause_preview_gamepad: bool = false
+var _pause_zoom_lbl: Label = null
+var _weapon_role_lbl: Label = null
+var _ammo_bar: ProgressBar = null
+var _weapon_slot_cards: Array[PanelContainer] = []
+var _weapon_slot_labels: Array[Label] = []
+var _card_picker_backdrop: ColorRect = null
+var _hazard_lava_active: bool = false
+var _hazard_water_active: bool = false
+var _hazard_pulse_t: float = 0.0
+var _hazard_banner: PanelContainer = null
+var _hazard_banner_lbl: Label = null
+var _warp_overlay: PanelContainer = null
+var _warp_biome_lbl: Label = null
+var _warp_bar: ProgressBar = null
+var _active_weapon_icon: HUDTacticalIcon = null
+var _equip_icons: Array[HUDTacticalIcon] = []
+var _build_icons: Array[HUDTacticalIcon] = []
+var _pad_cam_combo_used: bool = false
+
+@onready var core_panel: PanelContainer = $CorePanel
+@onready var core_state_badge: Label = $CorePanel/VBox/HeaderRow/StateBadge
+@onready var core_shield_bar: ProgressBar = $CorePanel/VBox/ShieldRow/ShieldBar
+@onready var core_shield_val: Label = $CorePanel/VBox/ShieldRow/ShieldVal
+@onready var core_hull_bar: ProgressBar = $CorePanel/VBox/HullRow/HullBar
+@onready var core_hull_val: Label = $CorePanel/VBox/HullRow/HullVal
+
+@onready var wave_panel: PanelContainer = $WavePanel
+@onready var wave_label: Label = $WavePanel/VBox/TopRow/WaveLabel
+@onready var timer_label: Label = $WavePanel/VBox/TopRow/TimerLabel
+@onready var phase_label: Label = $WavePanel/VBox/PhaseLabel
+@onready var enemies_label: Label = $WavePanel/VBox/EnemiesLabel
+@onready var skip_prep_btn: Button = $WavePanel/VBox/SkipPrepButton
+
+@onready var radar_panel: PanelContainer = $RadarPanel
+@onready var radar_hint_lbl: Label = $RadarPanel/VBox/HintLabel
+@onready var minimap: TacticalMinimap = $RadarPanel/VBox/TacticalMinimap
+@onready var crosshair: CrosshairOverlay = $CrosshairOverlay
+@onready var damage_overlay: ColorRect = $DamageOverlay
+@onready var edge_indicators: TacticalEdgeIndicators = $EdgeIndicators
+
+@onready var boss_bar_panel: PanelContainer = $BossBarPanel
+@onready var boss_name_lbl: Label = $BossBarPanel/VBox/TopRow/BossNameLabel
+@onready var boss_phase_lbl: Label = $BossBarPanel/VBox/TopRow/BossPhaseLabel
+@onready var boss_hp_bar: ProgressBar = $BossBarPanel/VBox/BossHPBar
+
+@onready var alert_panel: PanelContainer = $AlertPanel
+@onready var alert_label: Label = $AlertPanel/AlertLabel
+@onready var context_panel: PanelContainer = $ContextPromptPanel
+@onready var context_label: Label = $ContextPromptPanel/ContextLabel
+
+@onready var soldier_panel: PanelContainer = $BottomLeftSoldier
+@onready var player_hp_bar: ProgressBar = $BottomLeftSoldier/VBox/HPBarRow/HPBar
+@onready var player_hp_val: Label = $BottomLeftSoldier/VBox/HPBarRow/HPVal
+@onready var weapon_name_lbl: Label = $BottomLeftSoldier/VBox/WeaponRow/WeaponName
+@onready var ammo_val_lbl: Label = $BottomLeftSoldier/VBox/WeaponRow/AmmoValue
+@onready var weapon_chips_lbl: Label = $BottomLeftSoldier/VBox/SubRow/WeaponChips
+@onready var dash_label: Label = $BottomLeftSoldier/VBox/SubRow/DashLabel
+@onready var cards_count_lbl: Label = $BottomLeftSoldier/VBox/CardsCountLabel
+
+@onready var dock_panel: PanelContainer = $BottomCenterDock
+@onready var equip1_card: PanelContainer = $BottomCenterDock/VBox/SlotsRow/Equip1Card
+@onready var equip1_lbl: Label = $BottomCenterDock/VBox/SlotsRow/Equip1Card/Label
+@onready var equip2_card: PanelContainer = $BottomCenterDock/VBox/SlotsRow/Equip2Card
+@onready var equip2_lbl: Label = $BottomCenterDock/VBox/SlotsRow/Equip2Card/Label
+@onready var build_cards: Array[PanelContainer] = [
+	$BottomCenterDock/VBox/SlotsRow/Build1Card,
+	$BottomCenterDock/VBox/SlotsRow/Build2Card,
+	$BottomCenterDock/VBox/SlotsRow/Build3Card,
+	$BottomCenterDock/VBox/SlotsRow/Build4Card,
+]
+@onready var build_labels: Array[Label] = [
+	$BottomCenterDock/VBox/SlotsRow/Build1Card/Label,
+	$BottomCenterDock/VBox/SlotsRow/Build2Card/Label,
+	$BottomCenterDock/VBox/SlotsRow/Build3Card/Label,
+	$BottomCenterDock/VBox/SlotsRow/Build4Card/Label,
+]
+@onready var action_hint_lbl: Label = $BottomCenterDock/VBox/ActionHintLabel
+
+@onready var wallet_panel: PanelContainer = $BottomRightWallet
+@onready var scrap_value_lbl: Label = $BottomRightWallet/VBox/ScrapValue
+@onready var scrap_delta_lbl: Label = $BottomRightWallet/VBox/ScrapDelta
+
+@onready var scoreboard_panel: PanelContainer = $ScoreboardPanel
+@onready var scoreboard_list: VBoxContainer = $ScoreboardPanel/VBox/RowsContainer
+@onready var tx_log_lbl: Label = $ScoreboardPanel/VBox/TxLogLabel
+
+@onready var card_picker_panel: PanelContainer = $CardPickerPanel
+@onready var card_picker_sub: Label = $CardPickerPanel/VBox/Sub
+@onready var cards_row: HBoxContainer = $CardPickerPanel/VBox/CardsRow
+
+@onready var pause_panel: PanelContainer = $PausePanel
+@onready var pause_controls_guide: Label = $PausePanel/VBox/ControlsGuide
+@onready var vol_down_btn: Button = $PausePanel/VBox/AudioRow/VolumeDownButton
+@onready var vol_label: Label = $PausePanel/VBox/AudioRow/VolumeLabel
+@onready var vol_up_btn: Button = $PausePanel/VBox/AudioRow/VolumeUpButton
+@onready var mute_btn: Button = $PausePanel/VBox/AudioRow/MuteButton
+@onready var pause_resume_btn: Button = $PausePanel/VBox/ButtonsRow/ResumeButton
+@onready var pause_fullscreen_btn: Button = $PausePanel/VBox/ButtonsRow/FullscreenButton
+@onready var pause_lobby_btn: Button = $PausePanel/VBox/ButtonsRow/LobbyButton
+
+@onready var result_panel: PanelContainer = $ResultPanel
+@onready var result_title: Label = $ResultPanel/VBox/ResultTitle
+@onready var result_summary: Label = $ResultPanel/VBox/ResultSummary
+@onready var back_to_lobby_btn: Button = $ResultPanel/VBox/BackButton
+
+
+func _ready() -> void:
+	theme = FrontlineTheme.build_theme()
+	_apply_custom_styles()
+
+	EventBus.core_status_changed.connect(_on_core_status_changed)
+	EventBus.core_under_attack.connect(_on_core_under_attack)
+	EventBus.phase_changed.connect(_on_phase_changed)
+	EventBus.phase_timer_updated.connect(_on_phase_timer_updated)
+	EventBus.wallet_updated.connect(_on_wallet_updated)
+	EventBus.scoreboard_updated.connect(_on_scoreboard_updated)
+	EventBus.structure_event.connect(_on_structure_event)
+	EventBus.player_life_state_changed.connect(_on_player_life_state_changed)
+	EventBus.cards_offered.connect(_on_cards_offered)
+	EventBus.card_selected.connect(_on_card_selected)
+	EventBus.boss_warning_triggered.connect(_on_boss_warning)
+	EventBus.boss_defeated.connect(_on_boss_defeated)
+	EventBus.local_player_damaged.connect(_on_local_player_damaged)
+	EventBus.radio_transmission_received.connect(_on_radio_transmission)
+	EventBus.story_objective_updated.connect(_on_story_objective_updated)
+	EventBus.local_hazard_state_changed.connect(_on_local_hazard_state_changed)
+	EventBus.stage_transition_started.connect(_on_stage_transition_started)
+	EventBus.stage_portal_spawned.connect(_on_stage_portal_spawned)
+	InputDeviceManager.input_mode_changed.connect(_on_input_mode_changed)
+	InputDeviceManager.fullscreen_changed.connect(_on_fullscreen_changed)
+
+	if back_to_lobby_btn != null:
+		back_to_lobby_btn.pressed.connect(func() -> void: return_to_lobby_pressed.emit())
+	if skip_prep_btn != null:
+		skip_prep_btn.pressed.connect(_on_skip_prep_pressed)
+	if pause_resume_btn != null:
+		pause_resume_btn.pressed.connect(func() -> void: pause_panel.visible = false)
+	if pause_fullscreen_btn != null:
+		pause_fullscreen_btn.pressed.connect(func() -> void: InputDeviceManager.toggle_fullscreen())
+	if pause_lobby_btn != null:
+		pause_lobby_btn.pressed.connect(func() -> void: return_to_lobby_pressed.emit())
+	if vol_down_btn != null:
+		vol_down_btn.pressed.connect(func() -> void: _adjust_volume(-0.1))
+	if vol_up_btn != null:
+		vol_up_btn.pressed.connect(func() -> void: _adjust_volume(0.1))
+	if mute_btn != null:
+		mute_btn.pressed.connect(func() -> void:
+			AudioManager.toggle_mute()
+			SaveManager.save_audio_settings()
+			_refresh_audio_controls()
+		)
+
+	scoreboard_panel.visible = false
+	card_picker_panel.visible = false
+	pause_panel.visible = false
+	result_panel.visible = false
+	alert_panel.visible = false
+	context_panel.visible = false
+	boss_bar_panel.visible = false
+
+	_options_panel = OptionsPanel.new()
+	add_child(_options_panel)
+	_options_panel.closed.connect(func() -> void:
+		if pause_panel.visible and _pause_options_btn != null:
+			_pause_options_btn.grab_focus()
+		_refresh_audio_controls()
+		_refresh_control_prompts()
+	)
+	var pause_btn_row := get_node_or_null("PausePanel/VBox/ButtonsRow") as HBoxContainer
+	if pause_btn_row != null:
+		_pause_options_btn = Button.new()
+		_pause_options_btn.name = "OptionsButton"
+		_pause_options_btn.text = "OPÇÕES"
+		_pause_options_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_pause_options_btn.pressed.connect(func() -> void:
+			if _options_panel != null:
+				_options_panel.open_panel()
+		)
+		pause_btn_row.add_child(_pause_options_btn)
+
+	var wallet_vbox := get_node_or_null("BottomRightWallet/VBox") as VBoxContainer
+	if wallet_vbox != null:
+		_turret_cap_lbl = Label.new()
+		_turret_cap_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_turret_cap_lbl.add_theme_font_size_override("font_size", 13)
+		var disp_f: Font = FrontlineTheme.get_display_font()
+		if disp_f != null:
+			_turret_cap_lbl.add_theme_font_override("font", disp_f)
+		_turret_cap_lbl.modulate = FrontlineTheme.ACCENT_CYAN
+		_turret_cap_lbl.text = "REDE DO CORE: 0 / 4 TORRES"
+		wallet_vbox.add_child(_turret_cap_lbl)
+
+		_turret_cap_sub_lbl = Label.new()
+		_turret_cap_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_turret_cap_sub_lbl.add_theme_font_size_override("font_size", 11)
+		_turret_cap_sub_lbl.modulate = FrontlineTheme.TEXT_MUTED
+		_turret_cap_sub_lbl.text = "Próx. +1 slot na Onda 02"
+		wallet_vbox.add_child(_turret_cap_sub_lbl)
+
+	var radar_vbox := get_node_or_null("RadarPanel/VBox") as VBoxContainer
+	if radar_vbox != null:
+		_zoom_badge_lbl = Label.new()
+		_zoom_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_zoom_badge_lbl.add_theme_font_size_override("font_size", 10)
+		_zoom_badge_lbl.modulate = FrontlineTheme.ACCENT_CYAN
+		_zoom_badge_lbl.text = "CÂM 322° • ZOOM 100%\n[RMB/MMB | ◄► | HOME]"
+		radar_vbox.add_child(_zoom_badge_lbl)
+
+	_build_organized_pause_tabs()
+	_build_weapon_hud_enhancements()
+	_apply_mockup_m5_layout()
+	_build_card_picker_backdrop()
+	_build_stage14_hud_overlays()
+
+	_refresh_audio_controls()
+	_on_fullscreen_changed(InputDeviceManager.is_fullscreen())
+	_refresh_control_prompts()
+	_refresh_build_cards(false, 0)
+
+	var core_vbox := get_node_or_null("CorePanel/VBox") as VBoxContainer
+	if core_vbox != null:
+		_story_obj_lbl = Label.new()
+		_story_obj_lbl.visible = false
+		_story_obj_lbl.add_theme_font_size_override("font_size", 11)
+		_story_obj_lbl.modulate = FrontlineTheme.ACCENT_AMBER
+		_story_obj_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		core_vbox.add_child(_story_obj_lbl)
+
+	_radio_panel = PanelContainer.new()
+	_radio_panel.visible = false
+	_radio_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_radio_panel.offset_left = 18.0
+	_radio_panel.offset_top = 132.0
+	_radio_panel.offset_right = 418.0
+	_radio_panel.offset_bottom = 208.0
+	_radio_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.04, 0.08, 0.13, 0.92), FrontlineTheme.ACCENT_CYAN, 2, 4, 12, 8))
+	var r_vbox := VBoxContainer.new()
+	r_vbox.add_theme_constant_override("separation", 3)
+	_radio_panel.add_child(r_vbox)
+	_radio_speaker_lbl = Label.new()
+	_radio_speaker_lbl.add_theme_font_size_override("font_size", 11)
+	_radio_speaker_lbl.modulate = FrontlineTheme.ACCENT_AMBER
+	r_vbox.add_child(_radio_speaker_lbl)
+	_radio_msg_lbl = Label.new()
+	_radio_msg_lbl.add_theme_font_size_override("font_size", 12)
+	_radio_msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	r_vbox.add_child(_radio_msg_lbl)
+	add_child(_radio_panel)
+
+
+func _exit_tree() -> void:
+	InputDeviceManager.ui_modal_open = false
+
+
+func _input(event: InputEvent) -> void:
+	if card_picker_panel.visible and not _offered_card_ids.is_empty():
+		if event is InputEventJoypadButton and event.pressed:
+			var jb := event as InputEventJoypadButton
+			if jb.button_index == JOY_BUTTON_X and _offered_card_ids.size() >= 1:
+				get_viewport().set_input_as_handled()
+				_pick_card(_offered_card_ids[0])
+				return
+			elif jb.button_index == JOY_BUTTON_Y and _offered_card_ids.size() >= 2:
+				get_viewport().set_input_as_handled()
+				_pick_card(_offered_card_ids[1])
+				return
+			elif jb.button_index == JOY_BUTTON_B and _offered_card_ids.size() >= 3:
+				get_viewport().set_input_as_handled()
+				_pick_card(_offered_card_ids[2])
+				return
+		elif event is InputEventKey and event.pressed and not event.echo:
+			var kc: int = (event as InputEventKey).keycode
+			if kc == KEY_1 and _offered_card_ids.size() >= 1:
+				get_viewport().set_input_as_handled()
+				_pick_card(_offered_card_ids[0])
+				return
+			elif kc == KEY_2 and _offered_card_ids.size() >= 2:
+				get_viewport().set_input_as_handled()
+				_pick_card(_offered_card_ids[1])
+				return
+			elif kc == KEY_3 and _offered_card_ids.size() >= 3:
+				get_viewport().set_input_as_handled()
+				_pick_card(_offered_card_ids[2])
+				return
+
+	if pause_panel.visible and (_options_panel == null or not _options_panel.visible):
+		if event is InputEventJoypadButton and event.pressed:
+			var pb := event as InputEventJoypadButton
+			if pb.button_index == JOY_BUTTON_B:
+				get_viewport().set_input_as_handled()
+				pause_panel.visible = false
+				return
+			elif pb.button_index == JOY_BUTTON_LEFT_SHOULDER and pause_tabs != null:
+				get_viewport().set_input_as_handled()
+				pause_tabs.current_tab = posmod(pause_tabs.current_tab - 1, pause_tabs.get_tab_count())
+				return
+			elif pb.button_index == JOY_BUTTON_RIGHT_SHOULDER and pause_tabs != null:
+				get_viewport().set_input_as_handled()
+				pause_tabs.current_tab = (pause_tabs.current_tab + 1) % maxi(1, pause_tabs.get_tab_count())
+				return
+
+
+func _apply_custom_styles() -> void:
+	core_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(FrontlineTheme.BG_DARK, FrontlineTheme.ACCENT_CYAN * Color(1, 1, 1, 0.55), 1, 4, 12, 8))
+	wave_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(FrontlineTheme.BG_DARK, FrontlineTheme.ACCENT_AMBER * Color(1, 1, 1, 0.65), 1, 4, 12, 6))
+	radar_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.02, 0.04, 0.07, 0.56), Color(0.18, 0.52, 0.68, 0.45), 1, 14, 10, 8))
+	soldier_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(FrontlineTheme.BG_DARK, FrontlineTheme.BORDER_SUBTLE, 1, 4, 12, 8))
+	dock_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(FrontlineTheme.BG_DARK, FrontlineTheme.BORDER_SUBTLE, 1, 4, 10, 7))
+	wallet_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(FrontlineTheme.BG_CARD, FrontlineTheme.ACCENT_AMBER, 2, 4, 12, 8))
+	context_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.06, 0.11, 0.16, 0.92), FrontlineTheme.ACCENT_CYAN, 2, 4, 12, 6))
+
+	core_shield_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(FrontlineTheme.ACCENT_CYAN))
+	core_hull_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(FrontlineTheme.ACCENT_GREEN))
+	player_hp_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(FrontlineTheme.ACCENT_GREEN))
+
+	wave_label.modulate = FrontlineTheme.ACCENT_AMBER
+	timer_label.modulate = FrontlineTheme.ACCENT_CYAN
+	scrap_value_lbl.modulate = FrontlineTheme.ACCENT_AMBER
+	scrap_delta_lbl.modulate = FrontlineTheme.TEXT_MUTED
+	weapon_chips_lbl.modulate = FrontlineTheme.TEXT_MUTED
+	cards_count_lbl.modulate = FrontlineTheme.ACCENT_CYAN
+	action_hint_lbl.modulate = FrontlineTheme.TEXT_MUTED
+	context_label.modulate = FrontlineTheme.ACCENT_CYAN
+
+	scoreboard_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.04, 0.06, 0.09, 0.94), FrontlineTheme.ACCENT_CYAN, 2, 6, 18, 14))
+	card_picker_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.04, 0.06, 0.11, 0.97), FrontlineTheme.ACCENT_AMBER, 2, 6, 20, 16))
+	pause_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.04, 0.06, 0.10, 0.97), FrontlineTheme.ACCENT_CYAN, 2, 6, 22, 18))
+	result_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.04, 0.06, 0.09, 0.96), FrontlineTheme.ACCENT_AMBER, 2, 6, 22, 18))
+	boss_bar_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.09, 0.04, 0.06, 0.94), FrontlineTheme.ACCENT_RED, 2, 5, 12, 6))
+	boss_hp_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(FrontlineTheme.ACCENT_RED))
+	boss_name_lbl.modulate = FrontlineTheme.ACCENT_RED
+	boss_phase_lbl.modulate = FrontlineTheme.ACCENT_AMBER
+
+	var disp_font: Font = FrontlineTheme.get_display_font()
+	if disp_font != null:
+		for path: NodePath in [
+			^"CorePanel/VBox/HeaderRow/Title",
+			^"PausePanel/VBox/Title",
+			^"ResultPanel/VBox/ResultTitle",
+			^"CardPickerPanel/VBox/Header",
+		]:
+			var lbl := get_node_or_null(path) as Label
+			if lbl != null:
+				lbl.add_theme_font_override("font", disp_font)
+		for l_node: Label in [core_state_badge, wave_label, timer_label, weapon_name_lbl, ammo_val_lbl, scrap_value_lbl, boss_name_lbl]:
+			if l_node != null:
+				l_node.add_theme_font_override("font", disp_font)
+
+
+func bind_match_world(mw: MatchWorld) -> void:
+	_match_world = mw
+	if minimap != null:
+		minimap.bind_match_world(mw)
+	if edge_indicators != null:
+		edge_indicators.bind_match_world(mw)
+	if _match_world != null:
+		if _match_world.building_manager != null:
+			_match_world.building_manager.build_feedback.connect(_on_build_feedback)
+			_match_world.building_manager.build_mode_changed.connect(_on_build_mode_changed)
+		if _match_world.mission_manager != null:
+			_match_world.mission_manager.match_ended.connect(_on_match_ended)
+
+
+func _process(delta: float) -> void:
+	if _alert_timer > 0.0:
+		_alert_timer -= delta
+		if _alert_timer <= 0.0:
+			alert_panel.visible = false
+
+	if _radio_timer > 0.0:
+		_radio_timer -= delta
+		if _radio_timer <= 0.0 and _radio_panel != null:
+			_radio_panel.visible = false
+
+	if _delta_timer > 0.0:
+		_delta_timer -= delta
+		if _delta_timer <= 0.0:
+			scrap_delta_lbl.text = "SUCATAS"
+			scrap_delta_lbl.modulate = FrontlineTheme.TEXT_MUTED
+
+	if _damage_flash_alpha > 0.0:
+		_damage_flash_alpha = maxf(0.0, _damage_flash_alpha - delta * 1.4)
+
+	if damage_overlay != null:
+		if _hazard_lava_active:
+			_hazard_pulse_t += delta * 9.0
+			var pulse_a: float = 0.28 + 0.16 * (0.5 + 0.5 * sin(_hazard_pulse_t))
+			damage_overlay.color = Color(1.0, 0.24, 0.03, maxf(pulse_a, _damage_flash_alpha))
+		else:
+			damage_overlay.color = Color(0.88, 0.08, 0.08, _damage_flash_alpha)
+
+	_refresh_boss_bar()
+	if _card_picker_backdrop != null:
+		_card_picker_backdrop.visible = card_picker_panel.visible
+
+	var opt_open: bool = _options_panel != null and _options_panel.visible
+	InputDeviceManager.ui_modal_open = card_picker_panel.visible or pause_panel.visible or opt_open or result_panel.visible
+
+	# Menu de pausa (Esc / Xbox Menu quando não está em modo construção)
+	var build_active: bool = _match_world != null and _match_world.building_manager != null and _match_world.building_manager.is_build_mode
+	if not result_panel.visible and not card_picker_panel.visible and not opt_open and not build_active:
+		if Input.is_action_just_pressed("pause"):
+			pause_panel.visible = not pause_panel.visible
+			if pause_panel.visible:
+				_pause_preview_gamepad = InputDeviceManager.is_using_gamepad()
+				_refresh_control_prompts()
+				_refresh_pause_zoom_label()
+				if pause_resume_btn != null:
+					pause_resume_btn.grab_focus()
+
+	var skip_combo_gamepad: bool = InputDeviceManager.is_using_gamepad() and (
+		(Input.is_action_pressed("equip_slot_1") and Input.is_action_just_pressed("equip_slot_2"))
+		or (Input.is_action_pressed("equip_slot_2") and Input.is_action_just_pressed("equip_slot_1"))
+	)
+	if (Input.is_action_just_pressed("skip_prep") or skip_combo_gamepad) and not card_picker_panel.visible and not pause_panel.visible and not opt_open:
+		if _current_phase_id == WaveDirector.Phase.PREPARATION or _current_phase_id == WaveDirector.Phase.INTERMISSION:
+			_on_skip_prep_pressed()
+
+	if not result_panel.visible and not pause_panel.visible and not opt_open:
+		var sb_held: bool = Input.is_action_pressed("scoreboard")
+		if InputDeviceManager.is_using_gamepad():
+			if sb_held:
+				if (
+					Input.is_action_pressed("structure_slot_1")
+					or Input.is_action_pressed("structure_slot_2")
+					or Input.is_action_pressed("structure_slot_3")
+					or Input.is_action_pressed("structure_slot_4")
+					or Input.is_action_just_pressed("weapon_next")
+				):
+					_pad_cam_combo_used = true
+			else:
+				_pad_cam_combo_used = false
+		else:
+			_pad_cam_combo_used = false
+		scoreboard_panel.visible = sb_held and not _pad_cam_combo_used
+		if scoreboard_panel.visible:
+			_refresh_tx_log()
+	else:
+		_pad_cam_combo_used = false
+		scoreboard_panel.visible = false
+
+	_refresh_local_player_bars()
+
+
+func _refresh_local_player_bars() -> void:
+	if _match_world == null:
+		return
+	var p: PlayerSoldier = _match_world.get_local_player()
+	if crosshair != null:
+		crosshair.set_local_player(p)
+	if p == null:
+		return
+
+	player_hp_bar.max_value = p.max_health
+	player_hp_bar.value = p.health
+	player_hp_val.text = "%.0f/%.0f" % [p.health, p.max_health]
+	var hp_ratio: float = p.health / maxf(1.0, p.max_health)
+	var hp_col: Color = Color(0.95, 0.74, 0.24) if hp_ratio > 0.5 else (FrontlineTheme.ACCENT_AMBER if hp_ratio > 0.25 else FrontlineTheme.ACCENT_RED)
+	player_hp_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(hp_col, 1))
+
+	if p.life_state == PlayerSoldier.LifeState.DOWNED:
+		weapon_name_lbl.text = "SOLDADO ABATIDO"
+		weapon_name_lbl.modulate = FrontlineTheme.ACCENT_RED
+		ammo_val_lbl.text = "%.0fs" % p.downed_timer
+	elif p.life_state == PlayerSoldier.LifeState.DEAD_WAITING_ROUND:
+		weapon_name_lbl.text = "MODO ESPECTADOR"
+		weapon_name_lbl.modulate = FrontlineTheme.TEXT_MUTED
+		ammo_val_lbl.text = "AGUARDANDO"
+	else:
+		var w_data: WeaponData = p.get_active_weapon_data()
+		var w_idx: int = clampi(p.active_weapon_index, 0, WEAPON_ACCENT_COLORS.size() - 1)
+		var w_col: Color = WEAPON_ACCENT_COLORS[w_idx]
+		weapon_name_lbl.text = w_data.display_name.to_upper() if w_data != null else "ARMA"
+		weapon_name_lbl.modulate = w_col
+		if _weapon_role_lbl != null:
+			_weapon_role_lbl.text = "[%s]" % WEAPON_ROLE_TAGS[w_idx]
+			_weapon_role_lbl.modulate = w_col
+		if _active_weapon_icon != null and w_idx < WEAPON_ICON_IDS.size():
+			_active_weapon_icon.set_icon(WEAPON_ICON_IDS[w_idx], Color(0.94, 0.96, 1.0, 0.95), w_col)
+		ammo_val_lbl.text = "RECARREGANDO" if p.is_reloading else ("%d / %d" % [p.ammo_in_mag, p.max_ammo])
+		ammo_val_lbl.modulate = FrontlineTheme.ACCENT_AMBER if p.is_reloading else FrontlineTheme.TEXT_MAIN
+		if _ammo_bar != null:
+			_ammo_bar.max_value = maxf(1.0, float(p.max_ammo))
+			_ammo_bar.value = float(p.ammo_in_mag)
+			_ammo_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(FrontlineTheme.ACCENT_AMBER if p.is_reloading else w_col))
+		_refresh_weapon_slot_strip(w_idx)
+
+	var using_pad: bool = InputDeviceManager.is_using_gamepad()
+	var dash_hint: String = "[LT/A]" if using_pad else "[ESPAÇO]"
+	dash_label.text = "%s DASH" % dash_hint if p.dash_cooldown_left <= 0.05 else ("DASH %.1fs" % p.dash_cooldown_left)
+	dash_label.modulate = FrontlineTheme.ACCENT_GREEN if p.dash_cooldown_left <= 0.05 else FrontlineTheme.TEXT_MUTED
+
+	if _match_world.roguelike_manager != null:
+		var my_cards: Array[StringName] = _match_world.roguelike_manager.get_player_cards(p.peer_id)
+		cards_count_lbl.text = "CARTAS: %d" % my_cards.size()
+
+	var q_key: String = "[LB]" if using_pad else "[Q]"
+	var f_key: String = "[RB]" if using_pad else "[F]"
+	_update_equip_card(equip1_card, equip1_lbl, q_key, p.equip_1_cooldown_left, 0)
+	_update_equip_card(equip2_card, equip2_lbl, f_key, p.equip_2_cooldown_left, 1)
+
+	var build_active: bool = _match_world.building_manager != null and _match_world.building_manager.is_build_mode
+	var build_slot: int = _match_world.building_manager.selected_slot_index if _match_world.building_manager != null else 0
+	_refresh_build_cards(build_active, build_slot)
+
+	if _zoom_badge_lbl != null:
+		var z_pct: int = roundi(p.camera_zoom_level * 100.0)
+		var cam_deg: int = posmod(roundi(rad_to_deg(p.get_camera_yaw())), 360)
+		var cam_hint: String = "[VIEW] [MENU]" if using_pad else "[TAB] [ESC] • ◄►"
+		_zoom_badge_lbl.text = "%d° • %d%%  |  %s" % [cam_deg, z_pct, cam_hint]
+
+	# Prompt contextual de interação / upgrade / sobrecarga / controle manual
+	if p.life_state == PlayerSoldier.LifeState.ALIVE and not build_active and not card_picker_panel.visible and not pause_panel.visible:
+		var prompt: String = p.get_nearby_context_prompt(_match_world.core_machine, _current_wallet, using_pad)
+		context_panel.visible = not prompt.is_empty()
+		context_label.text = prompt
+		if p.mounted_turret_uid > 0:
+			context_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.14, 0.10, 0.03, 0.94), FrontlineTheme.ACCENT_AMBER, 2, 4, 14, 6))
+			context_label.modulate = FrontlineTheme.ACCENT_AMBER
+		else:
+			context_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.06, 0.11, 0.16, 0.92), FrontlineTheme.ACCENT_CYAN, 2, 4, 12, 6))
+			context_label.modulate = FrontlineTheme.ACCENT_CYAN
+	else:
+		context_panel.visible = false
+
+
+func _update_equip_card(card: PanelContainer, lbl: Label, key_tag: String, cd: float, icon_idx: int = -1) -> void:
+	var ready: bool = cd <= 0.05
+	lbl.text = "%s OK" % key_tag if ready else "%s %.1fs" % [key_tag, cd]
+	lbl.modulate = FrontlineTheme.TEXT_MAIN if ready else FrontlineTheme.TEXT_MUTED
+	var border: Color = Color(0.32, 0.84, 0.96, 0.72) if ready else Color(0.36, 0.42, 0.48, 0.35)
+	card.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.04, 0.06, 0.08, 0.72), border, 1, 2, 4, 4))
+	if icon_idx >= 0 and icon_idx < _equip_icons.size():
+		var eq_id: StringName = &"frag_grenade" if icon_idx == 0 else &"portable_mine"
+		var ic_tint: Color = Color(0.92, 0.96, 1.0, 0.94) if ready else Color(0.45, 0.50, 0.56, 0.55)
+		var ac_tint: Color = FrontlineTheme.ACCENT_AMBER if (icon_idx == 0 and ready) else (FrontlineTheme.ACCENT_CYAN if ready else Color(0.45, 0.50, 0.56, 0.45))
+		_equip_icons[icon_idx].set_icon(eq_id, ic_tint, ac_tint)
+
+
+func _refresh_build_cards(build_active: bool, selected_slot: int) -> void:
+	var pad_tags: Array[String] = ["▲", "►", "▼", "◄"]
+	var using_pad: bool = InputDeviceManager.is_using_gamepad()
+	var local_pid: int = NetworkManager.get_local_peer_id()
+	var bm: BuildingManager = _match_world.building_manager if _match_world != null else null
+	if action_hint_lbl != null:
+		action_hint_lbl.visible = build_active
+	if _turret_cap_lbl != null and bm != null:
+		var cnt: Dictionary = bm.get_player_structure_counts(local_pid)
+		var t_cur: int = int(cnt.get("turrets", 0))
+		var t_max: int = int(cnt.get("max_turrets", 2))
+		_turret_cap_lbl.text = "REDE DO CORE: %d / %d TORRES" % [t_cur, t_max]
+		_turret_cap_lbl.modulate = FrontlineTheme.ACCENT_RED if t_cur >= t_max else FrontlineTheme.ACCENT_CYAN
+		if _turret_cap_sub_lbl != null:
+			var next_w: int = bm.get_next_slot_unlock_wave()
+			_turret_cap_sub_lbl.text = "Próx. +1 slot na Onda %02d" % next_w if next_w > 0 else "REDE EM CAPACIDADE MÁXIMA"
+			_turret_cap_sub_lbl.modulate = FrontlineTheme.ACCENT_AMBER if t_cur >= t_max else FrontlineTheme.TEXT_MUTED
+
+	for i: int in range(build_cards.size()):
+		var cost: int = BUILD_COSTS[i]
+		if bm != null and i < bm.structure_catalog.size():
+			cost = bm.get_effective_build_cost(local_pid, bm.structure_catalog[i])
+		var affordable: bool = _current_wallet >= cost
+		var is_sel: bool = build_active and selected_slot == i
+		var key_tag: String = "[D-%s]" % pad_tags[i] if using_pad else "[%d]" % (i + 1)
+		build_labels[i].text = "%s %d" % [key_tag, cost]
+		var ic_tint := Color(0.92, 0.96, 1.0, 0.95)
+		var ac_tint: Color = FrontlineTheme.ACCENT_CYAN
+		if is_sel:
+			build_cards[i].add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.18, 0.14, 0.05, 0.92), FrontlineTheme.ACCENT_AMBER, 2, 2, 4, 4))
+			build_labels[i].modulate = FrontlineTheme.ACCENT_AMBER
+			ic_tint = FrontlineTheme.ACCENT_AMBER
+			ac_tint = Color(1.0, 0.88, 0.42)
+		elif affordable:
+			build_cards[i].add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.04, 0.06, 0.08, 0.72), Color(0.45, 0.54, 0.62, 0.44), 1, 2, 4, 4))
+			build_labels[i].modulate = FrontlineTheme.TEXT_MAIN
+		else:
+			build_cards[i].add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.03, 0.04, 0.06, 0.62), Color(0.24, 0.28, 0.34, 0.35), 1, 2, 4, 4))
+			build_labels[i].modulate = FrontlineTheme.TEXT_MUTED
+			ic_tint = Color(0.48, 0.54, 0.62, 0.50)
+			ac_tint = Color(0.32, 0.52, 0.64, 0.45)
+		if i < _build_icons.size() and i < BUILD_ICON_IDS.size():
+			_build_icons[i].set_icon(BUILD_ICON_IDS[i], ic_tint, ac_tint)
+
+
+func _on_core_status_changed(shield: float, max_shield: float, hull: float, max_hull: float, state: int) -> void:
+	core_shield_bar.max_value = max_shield
+	core_shield_bar.value = shield
+	core_shield_val.text = "%.0f/%.0f" % [shield, max_shield]
+
+	core_hull_bar.max_value = max_hull
+	core_hull_bar.value = hull
+	core_hull_val.text = "%.0f/%.0f" % [hull, max_hull]
+
+	var state_str := "OPERACIONAL"
+	var col: Color = FrontlineTheme.ACCENT_GREEN
+	match state:
+		CoreMachine.CoreState.UNDER_ATTACK:
+			state_str = "SOB ATAQUE"
+			col = FrontlineTheme.ACCENT_AMBER
+		CoreMachine.CoreState.SHIELD_COMPROMISED:
+			state_str = "ESCUDO ZERO"
+			col = FrontlineTheme.ACCENT_AMBER
+		CoreMachine.CoreState.CRITICAL:
+			state_str = "CRÍTICO!"
+			col = FrontlineTheme.ACCENT_RED
+			_show_alert("ALERTA: INTEGRIDADE CRÍTICA DO CORE!", FrontlineTheme.ACCENT_RED, 2.5)
+		CoreMachine.CoreState.DESTROYED:
+			state_str = "DESTRUÍDO"
+			col = FrontlineTheme.ACCENT_RED
+	core_state_badge.text = state_str
+	core_state_badge.modulate = col
+	core_hull_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(col))
+
+
+func _on_core_under_attack(_pos: Vector3) -> void:
+	_show_alert("CORE SOB ATAQUE!", FrontlineTheme.ACCENT_AMBER, 1.8)
+
+
+func _on_phase_changed(phase_id: int, wave_index: int, active_enemies: int) -> void:
+	_current_phase_id = phase_id
+	var phase_name := "PREPARAÇÃO"
+	var p_col: Color = FrontlineTheme.ACCENT_CYAN
+	var show_skip: bool = false
+	match phase_id:
+		WaveDirector.Phase.PREPARATION:
+			phase_name = "PREPARAÇÃO"
+			p_col = FrontlineTheme.ACCENT_CYAN
+			show_skip = true
+		WaveDirector.Phase.WAVE_ACTIVE:
+			phase_name = "ONDA EM CURSO"
+			p_col = FrontlineTheme.ACCENT_RED
+		WaveDirector.Phase.INTERMISSION:
+			phase_name = "REORGANIZAÇÃO"
+			p_col = FrontlineTheme.ACCENT_GREEN
+			show_skip = true
+		WaveDirector.Phase.COMPLETED:
+			phase_name = "MISSÃO CONCLUÍDA"
+			p_col = FrontlineTheme.ACCENT_GREEN
+		WaveDirector.Phase.PORTAL_READY:
+			phase_name = "PORTAL DE SALTO ABERTO"
+			p_col = Color(0.68, 0.42, 1.0)
+	var total_waves: int = _match_world.wave_director.get_total_waves() if (_match_world != null and _match_world.wave_director != null) else 10
+	wave_label.text = "ONDA %02d / %02d" % [wave_index, total_waves]
+	phase_label.text = phase_name
+	phase_label.modulate = p_col
+	enemies_label.text = "AMEAÇAS ATIVAS: %d" % active_enemies
+	if skip_prep_btn != null:
+		skip_prep_btn.visible = show_skip
+	if _match_world != null and _match_world.building_manager != null:
+		var new_cap: int = _match_world.building_manager.get_max_turrets_for_current_wave(wave_index)
+		if wave_index >= 2 and new_cap > _last_known_turret_cap and phase_id == WaveDirector.Phase.INTERMISSION:
+			_show_alert("REDE DO CORE EXPANDIDA! CAPACIDADE: %d TORRES (+1 SLOT)" % new_cap, FrontlineTheme.ACCENT_CYAN, 3.2)
+		_last_known_turret_cap = new_cap
+
+
+func _on_phase_timer_updated(seconds_left: float) -> void:
+	_current_timer_left = maxf(0.0, seconds_left)
+	var secs: int = ceili(_current_timer_left)
+	if _current_phase_id == WaveDirector.Phase.PREPARATION or _current_phase_id == WaveDirector.Phase.INTERMISSION:
+		timer_label.text = "00:%02d" % secs
+		timer_label.modulate = FrontlineTheme.ACCENT_AMBER if secs <= 5 else FrontlineTheme.ACCENT_CYAN
+	else:
+		timer_label.text = "COMBATE"
+		timer_label.modulate = FrontlineTheme.ACCENT_RED
+
+
+func _on_skip_prep_pressed() -> void:
+	if _match_world != null and _match_world.wave_director != null:
+		_match_world.wave_director.request_skip_preparation.rpc_id(1)
+
+
+func _on_wallet_updated(peer_id: int, new_balance: int, delta: int, _reason: StringName) -> void:
+	if peer_id != NetworkManager.get_local_peer_id():
+		return
+	_current_wallet = new_balance
+	scrap_value_lbl.text = "%d" % new_balance
+	if delta > 0:
+		scrap_delta_lbl.text = "+%d SUCATAS" % delta
+		scrap_delta_lbl.modulate = FrontlineTheme.ACCENT_GREEN
+		_delta_timer = 1.8
+	elif delta < 0:
+		scrap_delta_lbl.text = "%d SUCATAS" % delta
+		scrap_delta_lbl.modulate = FrontlineTheme.ACCENT_AMBER
+		_delta_timer = 1.8
+
+
+func _on_cards_offered(peer_id: int, card_ids: Array[StringName]) -> void:
+	if peer_id != NetworkManager.get_local_peer_id() or card_ids.is_empty():
+		return
+	if DisplayServer.get_name().to_lower().contains("headless"):
+		return
+	_offered_card_ids = card_ids.duplicate()
+	_rebuild_card_picker()
+
+
+func _on_card_selected(peer_id: int, card_id: StringName) -> void:
+	if peer_id != NetworkManager.get_local_peer_id():
+		return
+	_offered_card_ids.clear()
+	card_picker_panel.visible = false
+	if _match_world != null and _match_world.roguelike_manager != null:
+		var c: CardData = _match_world.roguelike_manager.get_card_data(card_id)
+		if c != null:
+			_show_alert("CARTA EQUIPADA: %s" % c.display_name.to_upper(), FrontlineTheme.ACCENT_AMBER, 2.2)
+
+
+func _build_weapon_hud_enhancements() -> void:
+	var soldier_vbox := get_node_or_null("BottomLeftSoldier/VBox") as VBoxContainer
+	var w_row := get_node_or_null("BottomLeftSoldier/VBox/WeaponRow") as HBoxContainer
+	if soldier_vbox == null:
+		return
+
+	_weapon_role_lbl = Label.new()
+	_weapon_role_lbl.text = "[BALÍSTICO]"
+	_weapon_role_lbl.add_theme_font_size_override("font_size", 11)
+	_weapon_role_lbl.modulate = WEAPON_ACCENT_COLORS[0]
+	if w_row != null:
+		w_row.add_child(_weapon_role_lbl)
+		w_row.move_child(_weapon_role_lbl, 1)
+
+	_ammo_bar = ProgressBar.new()
+	_ammo_bar.custom_minimum_size = Vector2(0, 6)
+	_ammo_bar.max_value = 30.0
+	_ammo_bar.value = 30.0
+	_ammo_bar.show_percentage = false
+	_ammo_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(WEAPON_ACCENT_COLORS[0]))
+	soldier_vbox.add_child(_ammo_bar)
+	var ammo_idx: int = (w_row.get_index() + 1) if w_row != null else 2
+	soldier_vbox.move_child(_ammo_bar, ammo_idx)
+
+	var slots_row := HBoxContainer.new()
+	slots_row.name = "WeaponSlotsRow"
+	slots_row.add_theme_constant_override("separation", 5)
+	_weapon_slot_cards.clear()
+	_weapon_slot_labels.clear()
+	var disp_f: Font = FrontlineTheme.get_display_font()
+	for i: int in range(WEAPON_SHORT_NAMES.size()):
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var lbl := Label.new()
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 11)
+		if disp_f != null:
+			lbl.add_theme_font_override("font", disp_f)
+		card.add_child(lbl)
+		slots_row.add_child(card)
+		_weapon_slot_cards.append(card)
+		_weapon_slot_labels.append(lbl)
+	soldier_vbox.add_child(slots_row)
+	soldier_vbox.move_child(slots_row, ammo_idx + 1)
+	_refresh_weapon_slot_strip(0)
+
+
+func _refresh_weapon_slot_strip(active_idx: int) -> void:
+	var pad: bool = InputDeviceManager.is_using_gamepad()
+	for i: int in range(_weapon_slot_cards.size()):
+		var is_active: bool = (i == active_idx)
+		var col: Color = WEAPON_ACCENT_COLORS[i]
+		if is_active:
+			_weapon_slot_cards[i].add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(col.r * 0.20, col.g * 0.20, col.b * 0.24, 0.90), col, 1, 2, 4, 2))
+			_weapon_slot_labels[i].text = "▶ %s" % WEAPON_SHORT_NAMES[i]
+			_weapon_slot_labels[i].modulate = col
+		else:
+			_weapon_slot_cards[i].add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.03, 0.04, 0.07, 0.65), Color(0.36, 0.44, 0.54, 0.35), 1, 2, 4, 2))
+			_weapon_slot_labels[i].text = WEAPON_SHORT_NAMES[i] if pad else ("%d:%s" % [i + 1, WEAPON_SHORT_NAMES[i]])
+			_weapon_slot_labels[i].modulate = FrontlineTheme.TEXT_MUTED
+
+
+func _apply_mockup_m5_layout() -> void:
+	var bg_smoked := Color(0.03, 0.04, 0.06, 0.68)
+	var border_steel := Color(0.45, 0.54, 0.62, 0.44)
+	var disp_f: Font = FrontlineTheme.get_display_font()
+
+	# 1. TOPO ESQUERDO: Pilha unificada [+] HP + CORE minimalista estilo mockup
+	var core_vbox := get_node_or_null("CorePanel/VBox") as VBoxContainer
+	var hp_row := get_node_or_null("BottomLeftSoldier/VBox/HPBarRow") as HBoxContainer
+	if core_panel != null:
+		core_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(bg_smoked, border_steel, 1, 2, 10, 7))
+		core_panel.offset_left = 18.0
+		core_panel.offset_top = 14.0
+		core_panel.offset_right = 312.0
+		core_panel.offset_bottom = 114.0
+	if core_vbox != null:
+		core_vbox.add_theme_constant_override("separation", 4)
+		if hp_row != null:
+			hp_row.reparent(core_vbox, false)
+			core_vbox.move_child(hp_row, 0)
+			var hp_lbl := hp_row.get_node_or_null("HPLbl") as Label
+			if hp_lbl != null:
+				hp_lbl.text = "+"
+				hp_lbl.custom_minimum_size = Vector2(28, 0)
+				hp_lbl.add_theme_font_size_override("font_size", 14)
+				hp_lbl.modulate = Color(0.98, 0.76, 0.28)
+			player_hp_bar.custom_minimum_size = Vector2(0, 10)
+			player_hp_val.custom_minimum_size = Vector2(56, 0)
+			player_hp_val.add_theme_font_size_override("font_size", 11)
+		var core_hdr := core_vbox.get_node_or_null("HeaderRow/Title") as Label
+		if core_hdr != null:
+			core_hdr.text = "CORE"
+			core_hdr.add_theme_font_size_override("font_size", 11)
+		if core_state_badge != null:
+			core_state_badge.add_theme_font_size_override("font_size", 10)
+		for row_info: Array in [
+			["ShieldRow/Lbl", "ESC", core_shield_bar, 9, core_shield_val],
+			["HullRow/Lbl", "CAS", core_hull_bar, 7, core_hull_val],
+		]:
+			var r_lbl := core_vbox.get_node_or_null(str(row_info[0])) as Label
+			if r_lbl != null:
+				r_lbl.text = str(row_info[1])
+				r_lbl.custom_minimum_size = Vector2(28, 0)
+				r_lbl.add_theme_font_size_override("font_size", 10)
+			var r_bar := row_info[2] as ProgressBar
+			if r_bar != null:
+				r_bar.custom_minimum_size = Vector2(0, int(row_info[3]))
+			var r_val := row_info[4] as Label
+			if r_val != null:
+				r_val.custom_minimum_size = Vector2(56, 0)
+				r_val.add_theme_font_size_override("font_size", 10)
+
+	# 2. TOPO CENTRO: Faixa compacta de onda
+	if wave_panel != null:
+		wave_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(bg_smoked, Color(0.95, 0.72, 0.14, 0.45), 1, 2, 10, 5))
+		wave_panel.offset_left = -152.0
+		wave_panel.offset_top = 12.0
+		wave_panel.offset_right = 152.0
+		wave_panel.offset_bottom = 92.0
+		wave_label.add_theme_font_size_override("font_size", 15)
+		timer_label.add_theme_font_size_override("font_size", 15)
+		phase_label.add_theme_font_size_override("font_size", 11)
+		enemies_label.add_theme_font_size_override("font_size", 10)
+		if skip_prep_btn != null:
+			skip_prep_btn.add_theme_font_size_override("font_size", 11)
+
+	# 3. TOPO DIREITO: Radar circular grande sem caixa retangular (estilo mockup)
+	if radar_panel != null:
+		radar_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		radar_panel.offset_left = -222.0
+		radar_panel.offset_top = 10.0
+		radar_panel.offset_right = -14.0
+		radar_panel.offset_bottom = 266.0
+	if minimap != null:
+		minimap.custom_minimum_size = Vector2(202, 202)
+	if radar_hint_lbl != null:
+		radar_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		radar_hint_lbl.add_theme_font_size_override("font_size", 12)
+		if disp_f != null:
+			radar_hint_lbl.add_theme_font_override("font", disp_f)
+		radar_hint_lbl.text = "RADAR |"
+	if _zoom_badge_lbl != null:
+		_zoom_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_zoom_badge_lbl.add_theme_font_size_override("font_size", 10)
+		_zoom_badge_lbl.modulate = Color(0.68, 0.78, 0.86, 0.88)
+
+	# 4. INFERIOR ESQUERDO: Card RIFLE compacto com silhueta vetorial e 4 slots
+	var soldier_vbox := get_node_or_null("BottomLeftSoldier/VBox") as VBoxContainer
+	if soldier_panel != null:
+		soldier_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(bg_smoked, Color(0.95, 0.72, 0.14, 0.50), 1, 2, 10, 7))
+		soldier_panel.offset_left = 18.0
+		soldier_panel.offset_top = -134.0
+		soldier_panel.offset_right = 356.0
+		soldier_panel.offset_bottom = -14.0
+	if weapon_chips_lbl != null:
+		weapon_chips_lbl.visible = false
+	if soldier_vbox != null:
+		soldier_vbox.add_theme_constant_override("separation", 4)
+		var w_row := soldier_vbox.get_node_or_null("WeaponRow") as HBoxContainer
+		if w_row != null and _active_weapon_icon == null:
+			var main_hb := HBoxContainer.new()
+			main_hb.name = "WeaponMainRow"
+			main_hb.add_theme_constant_override("separation", 8)
+			soldier_vbox.add_child(main_hb)
+			soldier_vbox.move_child(main_hb, 0)
+			_active_weapon_icon = HUDTacticalIcon.new()
+			_active_weapon_icon.custom_minimum_size = Vector2(72, 32)
+			_active_weapon_icon.set_icon(&"assault", Color(0.94, 0.96, 1.0, 0.95), WEAPON_ACCENT_COLORS[0])
+			main_hb.add_child(_active_weapon_icon)
+			w_row.reparent(main_hb, false)
+			w_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		weapon_name_lbl.add_theme_font_size_override("font_size", 14)
+		ammo_val_lbl.add_theme_font_size_override("font_size", 15)
+		if _ammo_bar != null:
+			_ammo_bar.custom_minimum_size = Vector2(0, 4)
+
+	# 5. INFERIOR DIREITO: Libera centro inferior e monta dock compacto com ícones vetoriais
+	if dock_panel != null:
+		dock_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		dock_panel.anchor_left = 1.0
+		dock_panel.anchor_right = 1.0
+		dock_panel.anchor_top = 1.0
+		dock_panel.anchor_bottom = 1.0
+		dock_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		dock_panel.offset_left = -454.0
+		dock_panel.offset_top = -84.0
+		dock_panel.offset_right = -16.0
+		dock_panel.offset_bottom = -14.0
+	var sep_node := get_node_or_null("BottomCenterDock/VBox/SlotsRow/Sep") as Control
+	if sep_node != null:
+		sep_node.visible = false
+	if action_hint_lbl != null:
+		action_hint_lbl.visible = false
+
+	_equip_icons.clear()
+	var card_specs: Array[Dictionary] = [
+		{"card": equip1_card, "lbl": equip1_lbl, "icon": &"frag_grenade", "is_equip": true},
+		{"card": equip2_card, "lbl": equip2_lbl, "icon": &"portable_mine", "is_equip": true},
+		{"card": build_cards[0], "lbl": build_labels[0], "icon": &"auto_turret", "is_equip": false},
+		{"card": build_cards[1], "lbl": build_labels[1], "icon": &"cannon_turret", "is_equip": false},
+		{"card": build_cards[2], "lbl": build_labels[2], "icon": &"freeze_turret", "is_equip": false},
+		{"card": build_cards[3], "lbl": build_labels[3], "icon": &"defense_barrier", "is_equip": false},
+	]
+	_build_icons.clear()
+	for spec: Dictionary in card_specs:
+		var card_n := spec["card"] as PanelContainer
+		var lbl_n := spec["lbl"] as Label
+		if card_n == null or lbl_n == null:
+			continue
+		card_n.custom_minimum_size = Vector2(68, 66)
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 2)
+		vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		card_n.add_child(vb)
+		var ic := HUDTacticalIcon.new()
+		ic.custom_minimum_size = Vector2(40, 30)
+		ic.set_icon(spec["icon"] as StringName, Color(0.92, 0.96, 1.0, 0.95), FrontlineTheme.ACCENT_CYAN)
+		vb.add_child(ic)
+		lbl_n.reparent(vb, false)
+		lbl_n.add_theme_font_size_override("font_size", 10)
+		lbl_n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		if bool(spec["is_equip"]):
+			_equip_icons.append(ic)
+		else:
+			_build_icons.append(ic)
+
+	# 6. CARTEIRA + REDE DO CORE COMPACTA ACIMA DOS ÍCONES (INFERIOR DIREITO)
+	if wallet_panel != null:
+		wallet_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(bg_smoked, Color(0.95, 0.72, 0.14, 0.65), 1, 2, 10, 4))
+		wallet_panel.offset_left = -316.0
+		wallet_panel.offset_top = -134.0
+		wallet_panel.offset_right = -16.0
+		wallet_panel.offset_bottom = -88.0
+		var w_title := wallet_panel.get_node_or_null("VBox/Title") as Label
+		if w_title != null:
+			w_title.visible = false
+		var w_vbox := wallet_panel.get_node_or_null("VBox") as VBoxContainer
+		if w_vbox != null:
+			w_vbox.add_theme_constant_override("separation", 1)
+			var scrap_row := HBoxContainer.new()
+			scrap_row.add_theme_constant_override("separation", 8)
+			scrap_row.alignment = BoxContainer.ALIGNMENT_END
+			w_vbox.add_child(scrap_row)
+			w_vbox.move_child(scrap_row, 0)
+			if scrap_delta_lbl != null:
+				scrap_delta_lbl.reparent(scrap_row, false)
+				scrap_delta_lbl.add_theme_font_size_override("font_size", 10)
+			if scrap_value_lbl != null:
+				scrap_value_lbl.reparent(scrap_row, false)
+				scrap_value_lbl.add_theme_font_size_override("font_size", 18)
+		if _turret_cap_lbl != null:
+			_turret_cap_lbl.add_theme_font_size_override("font_size", 11)
+		if _turret_cap_sub_lbl != null:
+			_turret_cap_sub_lbl.visible = false
+
+	# 7. PROMPT CONTEXTUAL NO CENTRO INFERIOR AGORA LIVRE
+	if context_panel != null:
+		context_panel.offset_left = -250.0
+		context_panel.offset_top = -54.0
+		context_panel.offset_right = 250.0
+		context_panel.offset_bottom = -18.0
+
+
+func _build_card_picker_backdrop() -> void:
+	if _card_picker_backdrop != null or card_picker_panel == null:
+		return
+	_card_picker_backdrop = ColorRect.new()
+	_card_picker_backdrop.name = "CardPickerBackdrop"
+	_card_picker_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_card_picker_backdrop.color = Color(0.02, 0.03, 0.06, 0.72)
+	_card_picker_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_card_picker_backdrop.visible = false
+	add_child(_card_picker_backdrop)
+	move_child(_card_picker_backdrop, card_picker_panel.get_index())
+
+
+func _rebuild_card_picker() -> void:
+	if _match_world == null or _match_world.roguelike_manager == null:
+		return
+	for child: Node in cards_row.get_children():
+		child.queue_free()
+	_card_buttons.clear()
+
+	var disp_f: Font = FrontlineTheme.get_display_font()
+	var sub_f: Font = FrontlineTheme.get_subheader_font()
+
+	for i: int in range(_offered_card_ids.size()):
+		var cid: StringName = _offered_card_ids[i]
+		var c_data: CardData = _match_world.roguelike_manager.get_card_data(cid)
+		if c_data == null:
+			continue
+
+		var card_panel := PanelContainer.new()
+		card_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var rarity_col: Color = _get_rarity_color(c_data.rarity)
+		card_panel.add_theme_stylebox_override(
+			"panel",
+			FrontlineTheme.make_panel_style(Color(0.06, 0.09, 0.14, 0.98), rarity_col, 2, 6, 14, 12)
+		)
+
+		var vbox := VBoxContainer.new()
+		vbox.add_theme_constant_override("separation", 8)
+		card_panel.add_child(vbox)
+
+		# 1. Faixa de Raridade superior
+		var rarity_bar := PanelContainer.new()
+		rarity_bar.add_theme_stylebox_override(
+			"panel",
+			FrontlineTheme.make_panel_style(Color(rarity_col.r * 0.22, rarity_col.g * 0.22, rarity_col.b * 0.26, 0.96), rarity_col, 1, 4, 8, 4)
+		)
+		var badge_lbl := Label.new()
+		badge_lbl.text = "%s  •  %s" % [_get_category_name(c_data.category), _get_rarity_name(c_data.rarity)]
+		badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge_lbl.add_theme_font_size_override("font_size", 12)
+		if disp_f != null:
+			badge_lbl.add_theme_font_override("font", disp_f)
+		badge_lbl.modulate = rarity_col
+		rarity_bar.add_child(badge_lbl)
+		vbox.add_child(rarity_bar)
+
+		# 2. Emblema tático visual central da categoria
+		var emblem_center := CenterContainer.new()
+		vbox.add_child(emblem_center)
+		var emblem_box := PanelContainer.new()
+		emblem_box.custom_minimum_size = Vector2(92, 54)
+		emblem_box.add_theme_stylebox_override(
+			"panel",
+			FrontlineTheme.make_panel_style(Color(rarity_col.r * 0.12, rarity_col.g * 0.14, rarity_col.b * 0.20, 0.95), rarity_col * Color(1, 1, 1, 0.8), 2, 6, 6, 4)
+		)
+		var emblem_lbl := Label.new()
+		emblem_lbl.text = _get_category_emblem(c_data)
+		emblem_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		emblem_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		emblem_lbl.add_theme_font_size_override("font_size", 20)
+		if disp_f != null:
+			emblem_lbl.add_theme_font_override("font", disp_f)
+		emblem_lbl.modulate = rarity_col
+		emblem_box.add_child(emblem_lbl)
+		emblem_center.add_child(emblem_box)
+
+		# 3. Título da Carta
+		var title_lbl := Label.new()
+		title_lbl.text = c_data.display_name.to_upper()
+		title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title_lbl.add_theme_font_size_override("font_size", 18)
+		if disp_f != null:
+			title_lbl.add_theme_font_override("font", disp_f)
+		title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		vbox.add_child(title_lbl)
+
+		var hsep := HSeparator.new()
+		vbox.add_child(hsep)
+
+		# 4. Pílulas de Atributos (Stat Chips)
+		var pills_box := HFlowContainer.new()
+		pills_box.alignment = FlowContainer.ALIGNMENT_CENTER
+		pills_box.add_theme_constant_override("h_separation", 6)
+		pills_box.add_theme_constant_override("v_separation", 4)
+		for pill_txt: String in _build_card_stat_pills(c_data):
+			var pill := PanelContainer.new()
+			pill.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.09, 0.15, 0.22, 0.95), rarity_col * Color(1, 1, 1, 0.55), 1, 4, 8, 3))
+			var pl := Label.new()
+			pl.text = pill_txt
+			pl.add_theme_font_size_override("font_size", 11)
+			if sub_f != null:
+				pl.add_theme_font_override("font", sub_f)
+			pl.modulate = rarity_col
+			pill.add_child(pl)
+			pills_box.add_child(pill)
+		vbox.add_child(pills_box)
+
+		# 5. Descrição completa
+		var desc_lbl := Label.new()
+		desc_lbl.text = c_data.description
+		desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		desc_lbl.add_theme_font_size_override("font_size", 13)
+		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		desc_lbl.modulate = FrontlineTheme.TEXT_MAIN
+		vbox.add_child(desc_lbl)
+
+		if not c_data.synergy_tags.is_empty():
+			var tags_lbl := Label.new()
+			var tag_strs: PackedStringArray = []
+			for t: StringName in c_data.synergy_tags:
+				tag_strs.append("#%s" % str(t))
+			tags_lbl.text = "Sinergia: %s" % " ".join(tag_strs)
+			tags_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			tags_lbl.add_theme_font_size_override("font_size", 11)
+			tags_lbl.modulate = FrontlineTheme.ACCENT_CYAN
+			vbox.add_child(tags_lbl)
+
+		var pick_btn := Button.new()
+		pick_btn.text = _get_card_button_text(i)
+		pick_btn.focus_mode = Control.FOCUS_ALL
+		if disp_f != null:
+			pick_btn.add_theme_font_override("font", disp_f)
+		var captured_id: StringName = cid
+		pick_btn.pressed.connect(func() -> void: _pick_card(captured_id))
+		vbox.add_child(pick_btn)
+
+		cards_row.add_child(card_panel)
+		_card_buttons.append(pick_btn)
+
+	card_picker_panel.visible = not _card_buttons.is_empty()
+	_refresh_control_prompts()
+	if not _card_buttons.is_empty():
+		_card_buttons[0].grab_focus()
+
+
+func _get_category_emblem(c_data: CardData) -> String:
+	for m: StatModifierData in c_data.modifiers:
+		if m == null:
+			continue
+		if m.granted_tags.has(&"element_ice"):
+			return "❄ GELO"
+		if m.granted_tags.has(&"element_fire"):
+			return "🔥 FOGO"
+		if m.granted_tags.has(&"element_electric"):
+			return "⚡ RAIO"
+	match c_data.category:
+		CardData.CardCategory.WEAPON:
+			return "⚔ ARMA"
+		CardData.CardCategory.TURRET:
+			return "◈ TORRE"
+		CardData.CardCategory.CHARACTER:
+			return "⛨ SOLO"
+		CardData.CardCategory.TEAM:
+			return "✦ EQUIPE"
+		CardData.CardCategory.LEGENDARY:
+			return "★ LENDA"
+		_:
+			return "◆ MOD"
+
+
+func _build_card_stat_pills(c_data: CardData) -> Array[String]:
+	var pills: Array[String] = []
+	for m: StatModifierData in c_data.modifiers:
+		if m == null:
+			continue
+		var pct: int = roundi(m.value * 100.0)
+		var sign_s: String = "+" if m.value >= 0.0 else ""
+		var stat_n: String = str(m.stat_key)
+		if stat_n == "damage_mult":
+			pills.append("%s%d%% DANO" % [sign_s, pct])
+		elif stat_n == "fire_rate_mult":
+			pills.append("%s%d%% CADÊNCIA" % [sign_s, pct])
+		elif stat_n == "range_mult":
+			pills.append("%s%d%% ALCANCE" % [sign_s, pct])
+		elif stat_n == "pierce_count":
+			pills.append("+%d PERFURAÇÃO" % roundi(m.value))
+		elif stat_n == "reload_speed_mult":
+			pills.append("%s%d%% RECARGA" % [sign_s, pct])
+		elif stat_n == "move_speed_mult":
+			pills.append("%s%d%% VELOC." % [sign_s, pct])
+		elif stat_n == "dash_cd_mult":
+			pills.append("%s%d%% CD DASH" % [sign_s, pct])
+		elif stat_n == "max_hp_flat":
+			pills.append("+%d HP" % roundi(m.value))
+		elif stat_n == "max_shield_flat":
+			if m.operation == StatModifierData.Operation.ADD_PERCENT:
+				pills.append("%s%d%% ESCUDO" % [sign_s, pct])
+			else:
+				pills.append("%s%d ESCUDO" % [sign_s, roundi(m.value)])
+		elif stat_n == "shield_regen_mult":
+			pills.append("%s%d%% REGEN ESC." % [sign_s, pct])
+		elif stat_n == "overload_cd_mult":
+			pills.append("%s%d%% CD SOBRECARGA" % [sign_s, pct])
+		else:
+			pills.append("%s%d%% %s" % [sign_s, pct, stat_n.to_upper()])
+		for tag: StringName in m.granted_tags:
+			if tag == &"burn_on_hit":
+				pills.append("QUEIMADURA")
+			elif tag == &"shock_on_hit":
+				pills.append("CHOQUE")
+			elif tag == &"slow_on_hit":
+				pills.append("CONGELA")
+			elif tag == &"synergy_thermal_shock":
+				pills.append("CHOQUE TÉRMICO")
+			elif tag == &"synergy_arc_overload":
+				pills.append("ARCO VOLTAICO")
+	if pills.size() > 4:
+		pills.resize(4)
+	return pills
+
+
+func _get_card_button_text(idx: int) -> String:
+	if InputDeviceManager.is_using_gamepad():
+		var xbox_tags: Array[String] = ["[X]", "[Y]", "[B]"]
+		var tag: String = xbox_tags[idx] if idx < xbox_tags.size() else "[A]"
+		return "%s ESCOLHER CARTA" % tag
+	return "[%d] ESCOLHER CARTA" % (idx + 1)
+
+
+func _pick_card(card_id: StringName) -> void:
+	if _match_world == null or _match_world.roguelike_manager == null:
+		return
+	_match_world.roguelike_manager.request_pick_card.rpc_id(1, String(card_id))
+	card_picker_panel.visible = false
+
+
+func _on_scoreboard_updated(entries: Array[Dictionary]) -> void:
+	_latest_scoreboard = entries
+	for child: Node in scoreboard_list.get_children():
+		child.queue_free()
+
+	for i: int in range(entries.size()):
+		var e: Dictionary = entries[i]
+		var row := PanelContainer.new()
+		var is_leader: bool = (i == 0)
+		row.add_theme_stylebox_override(
+			"panel",
+			FrontlineTheme.make_panel_style(
+				Color(0.14, 0.12, 0.05, 0.92) if is_leader else FrontlineTheme.BG_SLOT,
+				FrontlineTheme.ACCENT_AMBER if is_leader else FrontlineTheme.BORDER_SUBTLE,
+				1,
+				3,
+				10,
+				6
+			)
+		)
+		var vbox := VBoxContainer.new()
+		vbox.add_theme_constant_override("separation", 2)
+		row.add_child(vbox)
+
+		var lbl := Label.new()
+		var leader_tag: String = "[LÍDER] " if is_leader else "        "
+		lbl.text = "%s%s  |  PTS: %d  |  ABATES: %d  |  ASSIST: %d  |  DANO: %.0f  |  DEF: %d  |  CONSTR: %d  |  REPARO: %d" % [
+			leader_tag,
+			str(e.get("name", "Soldado")),
+			int(e.get("score", 0)),
+			int(e.get("kills", 0)),
+			int(e.get("assists", 0)),
+			float(e.get("damage_dealt", 0.0)),
+			int(e.get("defensive_contribution", 0)),
+			int(e.get("structures_built", 0)),
+			int(e.get("structures_repaired", 0)),
+		]
+		var c_idx: int = int(e.get("color_index", 0))
+		lbl.modulate = PlayerSoldier.PLAYER_COLORS[posmod(c_idx, PlayerSoldier.PLAYER_COLORS.size())]
+		vbox.add_child(lbl)
+
+		var cards_arr: Array = e.get("cards", [])
+		var cards_lbl := Label.new()
+		cards_lbl.add_theme_font_size_override("font_size", 11)
+		cards_lbl.modulate = FrontlineTheme.ACCENT_CYAN if not cards_arr.is_empty() else FrontlineTheme.TEXT_MUTED
+		cards_lbl.text = "    Cartas (%d): %s" % [cards_arr.size(), ", ".join(PackedStringArray(cards_arr)) if not cards_arr.is_empty() else "Nenhuma selecionada ainda"]
+		vbox.add_child(cards_lbl)
+
+		scoreboard_list.add_child(row)
+
+	if scoreboard_panel.visible:
+		_refresh_tx_log()
+
+
+func _refresh_tx_log() -> void:
+	if tx_log_lbl == null or _match_world == null or _match_world.economy_manager == null:
+		return
+	var txs: Array[Dictionary] = _match_world.economy_manager.get_recent_transactions_for_peer(NetworkManager.get_local_peer_id(), 5)
+	if txs.is_empty():
+		tx_log_lbl.text = "Sem movimentações recentes."
+		return
+	var parts: PackedStringArray = []
+	for tx: Dictionary in txs:
+		var d: int = int(tx.get("delta", 0))
+		var sign_str: String = "+%d" % d if d >= 0 else "%d" % d
+		parts.append("%s (%s)" % [sign_str, str(tx.get("reason", ""))])
+	tx_log_lbl.text = " | ".join(parts)
+
+
+func _on_structure_event(event_type: StringName, _pos: Vector3, owner_peer_id: int) -> void:
+	if event_type == &"built" and owner_peer_id == NetworkManager.get_local_peer_id():
+		_show_alert("ESTRUTURA DEFENSIVA IMPLANTADA!", FrontlineTheme.ACCENT_GREEN, 1.5)
+	elif event_type == &"upgraded" and owner_peer_id == NetworkManager.get_local_peer_id():
+		_show_alert("ESTRUTURA EVOLUÍDA!", FrontlineTheme.ACCENT_AMBER, 1.6)
+	elif event_type == &"destroyed":
+		_show_alert("ESTRUTURA DEFENSIVA DESTRUÍDA!", FrontlineTheme.ACCENT_RED, 1.8)
+
+
+func _on_build_feedback(success: bool, reason: StringName) -> void:
+	if success:
+		return
+	var msg: String = "AÇÃO BLOQUEADA: %s" % str(reason).to_upper()
+	match reason:
+		&"turret_limit_reached":
+			msg = "REDE DO CORE LOTADA! Avance ondas ou desmonte uma torreta."
+		&"barrier_limit_reached":
+			msg = "LIMITE DE BARREIRAS ATINGIDO (MÁX. 3 POR JOGADOR)."
+		&"insufficient_scrap":
+			msg = "SUCATAS INSUFICIENTES PARA ESTA OPERAÇÃO."
+		&"overlap":
+			msg = "ESPAÇO OCUPADO! Mova para uma área ou base livre."
+		&"blocks_all_paths":
+			msg = "POSIÇÃO BLOQUEIA ROTA! Mantenha ao menos 1 acesso ao CORE."
+		&"too_close_to_core":
+			msg = "MUITO PERTO DO CORE! Afaste para construir."
+		&"too_close_to_spawn":
+			msg = "MUITO PERTO DO PORTAL INIMIGO!"
+		&"turret_occupied":
+			msg = "ESTA TORRETA JÁ ESTÁ SENDO OPERADA POR OUTRO ALIADO."
+		&"no_controllable_turret":
+			msg = "NENHUMA TORRETA CONTROLÁVEL PRÓXIMA."
+	_show_alert(msg, FrontlineTheme.ACCENT_RED, 2.4)
+
+
+func _on_build_mode_changed(active: bool, structure_data: StructureData) -> void:
+	if active and structure_data != null:
+		var confirm_hint: String = "[A] CONFIRMA | [B] CANCELA" if InputDeviceManager.is_using_gamepad() else "[LMB] CONFIRMA | [RMB] CANCELA"
+		_show_alert("CONSTRUIR: %s (%d SUCATAS) — %s" % [structure_data.display_name.to_upper(), structure_data.scrap_cost, confirm_hint], FrontlineTheme.ACCENT_AMBER, 2.6)
+
+
+func _on_player_life_state_changed(peer_id: int, state: int, _timer: float) -> void:
+	if peer_id != NetworkManager.get_local_peer_id():
+		return
+	if state == PlayerSoldier.LifeState.DOWNED:
+		_show_alert("SOLDADO ABATIDO! AGUARDANDO RESGATE DE ALIADO...", FrontlineTheme.ACCENT_RED, 2.5)
+	elif state == PlayerSoldier.LifeState.DEAD_WAITING_ROUND:
+		_show_alert("BAIXA CONFIRMADA — AGUARDANDO PRÓXIMO ROUND", FrontlineTheme.ACCENT_RED, 3.5)
+
+
+func _on_match_ended(victory: bool, reason: StringName, final_scoreboard: Array[Dictionary]) -> void:
+	result_panel.visible = true
+	scoreboard_panel.visible = false
+	card_picker_panel.visible = false
+	pause_panel.visible = false
+	result_title.text = "MISSÃO CUMPRIDA — VITÓRIA!" if victory else "MISSÃO FRACASSADA — DERROTA"
+	result_title.modulate = FrontlineTheme.ACCENT_GREEN if victory else FrontlineTheme.ACCENT_RED
+
+	var lines: PackedStringArray = ["Relatório: %s" % str(reason).to_upper(), ""]
+	var board: Array[Dictionary] = final_scoreboard if not final_scoreboard.is_empty() else _latest_scoreboard
+	for i: int in range(board.size()):
+		var e: Dictionary = board[i]
+		var cards_arr: Array = e.get("cards", [])
+		var cards_txt: String = ", ".join(PackedStringArray(cards_arr)) if not cards_arr.is_empty() else "Nenhuma"
+		lines.append("%dº  %s  —  %d pts  |  Abates: %d  |  Assist: %d  |  Dano: %.0f  |  Reparos: %d" % [
+			i + 1,
+			str(e.get("name", "Soldado")),
+			int(e.get("score", 0)),
+			int(e.get("kills", 0)),
+			int(e.get("assists", 0)),
+			float(e.get("damage_dealt", 0.0)),
+			int(e.get("structures_repaired", 0)),
+		])
+		lines.append("      Cartas: %s" % cards_txt)
+
+	if not DisplayServer.get_name().to_lower().contains("headless"):
+		var local_pid: int = NetworkManager.get_local_peer_id()
+		var local_entry: Dictionary = {}
+		for item: Dictionary in board:
+			if int(item.get("peer_id", 0)) == local_pid:
+				local_entry = item
+				break
+		var meta: Dictionary = SaveManager.record_match_result(victory, local_entry)
+		var rank_banner: String = "  |  PROMOVIDO!" if bool(meta.get("rank_up", false)) else ""
+		lines.append("")
+		lines.append("PROGRESSÃO: +%d XP  |  Patente: %s (Nv %d • %d XP)%s" % [
+			int(meta.get("xp_gained", 0)),
+			str(meta.get("rank_title", "Recruta")),
+			int(meta.get("new_rank", 1)),
+			int(meta.get("total_xp", 0)),
+			rank_banner,
+		])
+
+	result_summary.text = "\n".join(lines)
+
+
+func _on_input_mode_changed(_mode: InputDeviceManager.InputMode) -> void:
+	_refresh_control_prompts()
+
+
+func _on_fullscreen_changed(is_fs: bool) -> void:
+	if pause_fullscreen_btn != null:
+		if InputDeviceManager.is_using_gamepad():
+			pause_fullscreen_btn.text = "MODO JANELA" if is_fs else "TELA CHEIA"
+		else:
+			pause_fullscreen_btn.text = "MODO JANELA (F11)" if is_fs else "TELA CHEIA (F11)"
+
+
+func _on_boss_warning(_boss_id: StringName) -> void:
+	_show_alert("ALERTA CRÍTICO: COLOSSO DE CERCO APROXIMANDO-SE!", FrontlineTheme.ACCENT_RED, 4.0)
+
+
+func _on_boss_defeated(_boss_id: StringName) -> void:
+	_show_alert("COLOSSO DE CERCO DESTRUÍDO! SETOR ASSEGURADO!", FrontlineTheme.ACCENT_GREEN, 3.5)
+
+
+func _on_radio_transmission(speaker: String, message: String) -> void:
+	if _radio_panel == null or _radio_speaker_lbl == null or _radio_msg_lbl == null:
+		return
+	_radio_speaker_lbl.text = "RÁDIO TÁTICO // %s" % speaker.to_upper()
+	_radio_msg_lbl.text = message
+	_radio_panel.visible = true
+	_radio_timer = 6.5
+
+
+func _on_story_objective_updated(summary: String) -> void:
+	if _story_obj_lbl != null:
+		_story_obj_lbl.visible = not summary.is_empty()
+		_story_obj_lbl.text = "OBJETIVO: %s" % summary
+
+
+func _on_local_player_damaged(trauma: float) -> void:
+	_damage_flash_alpha = clampf(maxf(_damage_flash_alpha, trauma * 0.85), 0.0, 0.42)
+
+
+func _refresh_boss_bar() -> void:
+	if boss_bar_panel == null or not is_inside_tree():
+		return
+	var active_boss: EnemyBoss = null
+	for node: Node in get_tree().get_nodes_in_group(&"bosses"):
+		var b := node as EnemyBoss
+		if b != null and is_instance_valid(b) and b.health > 0.0:
+			active_boss = b
+			break
+	if active_boss == null:
+		boss_bar_panel.visible = false
+		return
+	boss_bar_panel.visible = true
+	boss_hp_bar.max_value = active_boss.max_health
+	boss_hp_bar.value = active_boss.health
+	boss_phase_lbl.text = "FASE 2 — FÚRIA" if active_boss.boss_phase >= 2 else "FASE 1"
+
+
+func _adjust_volume(delta: float) -> void:
+	AudioManager.set_master_volume(AudioManager.master_volume_linear + delta)
+	SaveManager.save_audio_settings()
+	_refresh_audio_controls()
+
+
+func _refresh_audio_controls() -> void:
+	if vol_label != null:
+		vol_label.text = "%d%%" % roundi(AudioManager.master_volume_linear * 100.0)
+	if mute_btn != null:
+		mute_btn.text = "MUDO: SIM" if AudioManager.is_muted else "MUDO: NÃO"
+
+
+func _refresh_control_prompts() -> void:
+	var pad: bool = InputDeviceManager.is_using_gamepad()
+	if pad:
+		weapon_chips_lbl.text = "[L3/R3] Assalto • Plasma • Granadas • Sniper"
+		action_hint_lbl.text = "[A] CONFIRMAR NA BASE / GRID   •   [B] CANCELAR"
+		radar_hint_lbl.text = "RADAR |"
+		if skip_prep_btn != null:
+			skip_prep_btn.text = "[LB + RB] PRONTO — INICIAR ONDA"
+		if card_picker_sub != null:
+			card_picker_sub.text = "Pressione [X] Carta 1  •  [Y] Carta 2  •  [B] Carta 3   (ou D-Pad ◄/► + [A])"
+		if pause_resume_btn != null:
+			pause_resume_btn.text = "CONTINUAR [B / MENU]"
+	else:
+		weapon_chips_lbl.text = "[Z/X] 1:Assalto 2:Plasma 3:Granadas 4:Sniper"
+		action_hint_lbl.text = "[LMB] CONFIRMAR CONSTRUÇÃO   •   [RMB / ESC] CANCELAR"
+		radar_hint_lbl.text = "RADAR |"
+		if skip_prep_btn != null:
+			skip_prep_btn.text = "[F1 / ENTER] PRONTO — INICIAR ONDA"
+		if card_picker_sub != null:
+			card_picker_sub.text = "Clique em uma carta ou pressione [1] [2] [3]"
+		if pause_resume_btn != null:
+			pause_resume_btn.text = "CONTINUAR [ESC]"
+	if not pause_panel.visible:
+		_pause_preview_gamepad = pad
+	_refresh_pause_commands_grid()
+	_refresh_local_player_bars()
+	for idx: int in range(_card_buttons.size()):
+		if is_instance_valid(_card_buttons[idx]):
+			_card_buttons[idx].text = _get_card_button_text(idx)
+	_on_fullscreen_changed(InputDeviceManager.is_fullscreen())
+
+
+func _build_organized_pause_tabs() -> void:
+	var pause_vbox := get_node_or_null("PausePanel/VBox") as VBoxContainer
+	if pause_vbox == null or pause_tabs != null:
+		return
+	if pause_controls_guide != null:
+		pause_controls_guide.visible = false
+
+	pause_tabs = TabContainer.new()
+	pause_tabs.name = "PauseTabs"
+	pause_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pause_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pause_vbox.add_child(pause_tabs)
+	pause_vbox.move_child(pause_tabs, 1)
+
+	# ABA 1: COMANDOS ORGANIZADOS
+	var tab_cmd := VBoxContainer.new()
+	tab_cmd.name = "COMANDOS"
+	tab_cmd.add_theme_constant_override("separation", 8)
+	pause_tabs.add_child(tab_cmd)
+
+	var cmd_header := HBoxContainer.new()
+	cmd_header.add_theme_constant_override("separation", 10)
+	tab_cmd.add_child(cmd_header)
+
+	_pause_mode_badge = Label.new()
+	_pause_mode_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_mode_badge.add_theme_font_size_override("font_size", 13)
+	_pause_mode_badge.modulate = FrontlineTheme.ACCENT_AMBER
+	cmd_header.add_child(_pause_mode_badge)
+
+	_pause_toggle_device_btn = Button.new()
+	_pause_toggle_device_btn.text = "ALTERNAR GUIA: XBOX / PC"
+	_pause_toggle_device_btn.pressed.connect(func() -> void:
+		_pause_preview_gamepad = not _pause_preview_gamepad
+		_refresh_pause_commands_grid()
+	)
+	cmd_header.add_child(_pause_toggle_device_btn)
+
+	_pause_guide_grid = GridContainer.new()
+	_pause_guide_grid.columns = 2
+	_pause_guide_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_pause_guide_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_guide_grid.add_theme_constant_override("h_separation", 10)
+	_pause_guide_grid.add_theme_constant_override("v_separation", 10)
+	tab_cmd.add_child(_pause_guide_grid)
+
+	# ABA 2: REGRAS & REDE DO CORE
+	var tab_rules := VBoxContainer.new()
+	tab_rules.name = "REGRAS & REDE DO CORE"
+	tab_rules.add_theme_constant_override("separation", 10)
+	pause_tabs.add_child(tab_rules)
+
+	_add_rule_card(
+		tab_rules,
+		"REDE DE ENERGIA DO CORE & TORRETAS (NV 1 A NV 5)",
+		FrontlineTheme.ACCENT_CYAN,
+		"A Rede do CORE expande conforme você avança nas ondas e biomas:\n• Onda 01: 4 Torres → Onda 05: 8 Torres → Onda 09+: até 10 Torres por jogador + 5 Barreiras!\n• Evolua suas torretas até o Nível 5 (anel carmesim) e desmonte com [V] (PC) / segurar [B] (Xbox) para reaver 60%."
+	)
+	_add_rule_card(
+		tab_rules,
+		"PORTAL DE TRANSIÇÃO DE FASE & MODO HORDA MULTI-BIOMA",
+		Color(0.68, 0.45, 1.0),
+		"Ao derrotar os Chefes de um bloco de fase, um Portal Dimensional abre no centro da praça!\n• Entre no Portal para saltar para o próximo bioma (Oceano, Floresta, Cânion, Caldeira de Lava).\n• 100% da sucata investida em torretas é reembolsada (+120 bônus), mantendo todas as suas Cartas Roguelike!"
+	)
+	_add_rule_card(
+		tab_rules,
+		"CONTROLE MANUAL DE TORRETAS (+30% CADÊNCIA • +15% DANO)",
+		FrontlineTheme.ACCENT_AMBER,
+		"Aproxime-se de qualquer Metralhadora, Canhão ou Gelo e assuma o comando direto ([C] no PC / segurar [X] no Xbox).\n• Abates operando a torreta manualmente concedem 100% de sucatas ativas. Use Dash ou [C] para sair rápido!"
+	)
+	_add_rule_card(
+		tab_rules,
+		"ECONOMIA ATIVA & PRIORIDADE DE FOCO",
+		FrontlineTheme.ACCENT_GREEN,
+		"• Abates com sua arma/habilidades rendem o dobro de sucatas em comparação a kills automáticas de torretas.\n• Alterne o foco das torretas com [T] (PC) ou toque rápido em [Y] (Xbox): CORE → PRÓXIMO → MAIS FORTE."
+	)
+
+	# ABA 3: CÂMERA & ÁUDIO
+	var tab_cam := VBoxContainer.new()
+	tab_cam.name = "CÂMERA & ÁUDIO"
+	tab_cam.add_theme_constant_override("separation", 12)
+	pause_tabs.add_child(tab_cam)
+
+	var zoom_card := PanelContainer.new()
+	zoom_card.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(FrontlineTheme.BG_CARD, FrontlineTheme.BORDER_SUBTLE, 1, 4, 14, 12))
+	tab_cam.add_child(zoom_card)
+	var zvbox := VBoxContainer.new()
+	zvbox.add_theme_constant_override("separation", 8)
+	zoom_card.add_child(zvbox)
+
+	var zhead := Label.new()
+	zhead.text = "ZOOM TÁTICO DA CÂMERA (VEJA DETALHES DE PERTO OU AMPLIE O MAPA)"
+	zhead.add_theme_font_size_override("font_size", 13)
+	zhead.modulate = FrontlineTheme.ACCENT_CYAN
+	zvbox.add_child(zhead)
+
+	var zrow := HBoxContainer.new()
+	zrow.add_theme_constant_override("separation", 8)
+	zvbox.add_child(zrow)
+
+	for preset: Dictionary in [
+		{"lbl": "PERTO (65%)", "val": 0.65},
+		{"lbl": "TÁTICO (100%)", "val": 1.00},
+		{"lbl": "AMPLO (135%)", "val": 1.35},
+	]:
+		var pbtn := Button.new()
+		pbtn.text = str(preset["lbl"])
+		pbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var pval: float = float(preset["val"])
+		pbtn.pressed.connect(func() -> void: _set_pause_zoom(pval))
+		zrow.add_child(pbtn)
+
+	var zminus := Button.new()
+	zminus.text = " - "
+	zminus.custom_minimum_size = Vector2(46, 0)
+	zminus.pressed.connect(func() -> void: _set_pause_zoom(SaveManager.get_camera_zoom() - 0.10))
+	zrow.add_child(zminus)
+
+	_pause_zoom_lbl = Label.new()
+	_pause_zoom_lbl.custom_minimum_size = Vector2(62, 0)
+	_pause_zoom_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zrow.add_child(_pause_zoom_lbl)
+
+	var zplus := Button.new()
+	zplus.text = " + "
+	zplus.custom_minimum_size = Vector2(46, 0)
+	zplus.pressed.connect(func() -> void: _set_pause_zoom(SaveManager.get_camera_zoom() + 0.10))
+	zrow.add_child(zplus)
+
+	var rhead := Label.new()
+	rhead.text = "ROTAÇÃO ORBITAL DA CÂMERA (360°)"
+	rhead.add_theme_font_size_override("font_size", 12)
+	rhead.modulate = FrontlineTheme.ACCENT_AMBER
+	zvbox.add_child(rhead)
+
+	var rrow := HBoxContainer.new()
+	rrow.add_theme_constant_override("separation", 8)
+	zvbox.add_child(rrow)
+	for rot_btn_spec: Dictionary in [
+		{"lbl": "GIRAR -45°", "act": "left"},
+		{"lbl": "RESET (-38°)", "act": "reset"},
+		{"lbl": "GIRAR +45°", "act": "right"},
+	]:
+		var rbtn := Button.new()
+		rbtn.text = str(rot_btn_spec["lbl"])
+		rbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var r_act: String = str(rot_btn_spec["act"])
+		rbtn.pressed.connect(func() -> void:
+			if _match_world == null:
+				return
+			var lp: PlayerSoldier = _match_world.get_local_player()
+			if lp == null:
+				return
+			if r_act == "left":
+				lp.adjust_camera_yaw(deg_to_rad(45.0))
+			elif r_act == "right":
+				lp.adjust_camera_yaw(deg_to_rad(-45.0))
+			else:
+				lp.reset_camera_yaw()
+		)
+		rrow.add_child(rbtn)
+
+	var audio_row := get_node_or_null("PausePanel/VBox/AudioRow") as HBoxContainer
+	if audio_row != null:
+		var audio_card := PanelContainer.new()
+		audio_card.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(FrontlineTheme.BG_CARD, FrontlineTheme.BORDER_SUBTLE, 1, 4, 14, 12))
+		tab_cam.add_child(audio_card)
+		audio_row.reparent(audio_card, false)
+
+	_pause_preview_gamepad = InputDeviceManager.is_using_gamepad()
+	_refresh_pause_commands_grid()
+	_refresh_pause_zoom_label()
+
+
+func _add_rule_card(parent: VBoxContainer, title_txt: String, col: Color, body_txt: String) -> void:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(FrontlineTheme.BG_CARD, col * Color(1, 1, 1, 0.70), 1, 4, 14, 10))
+	parent.add_child(card)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 4)
+	card.add_child(vb)
+	var tl := Label.new()
+	tl.text = title_txt
+	tl.add_theme_font_size_override("font_size", 13)
+	var df: Font = FrontlineTheme.get_display_font()
+	if df != null:
+		tl.add_theme_font_override("font", df)
+	tl.modulate = col
+	vb.add_child(tl)
+	var bl := Label.new()
+	bl.text = body_txt
+	bl.add_theme_font_size_override("font_size", 12)
+	bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bl.modulate = FrontlineTheme.TEXT_MAIN
+	vb.add_child(bl)
+
+
+func _refresh_pause_commands_grid() -> void:
+	if _pause_guide_grid == null:
+		return
+	for child: Node in _pause_guide_grid.get_children():
+		child.queue_free()
+	var is_pad: bool = _pause_preview_gamepad
+	if _pause_mode_badge != null:
+		_pause_mode_badge.text = "GUIA ATUAL: CONTROLE XBOX (NAVEGUE ABAS COM [LB / RB])" if is_pad else "GUIA ATUAL: TECLADO & MOUSE"
+
+	var sections: Array[Dictionary] = []
+	if is_pad:
+		sections = [
+			{"title": "MOVIMENTO & CÂMERA", "col": FrontlineTheme.ACCENT_CYAN, "lines": [
+				"• Analógico Esq.: Mover Soldado",
+				"• Analógico Dir.: Mirar 360° (Aim Assist)",
+				"• [LT] ou [A]: Dash tático com invulnerab.",
+				"• [VIEW + D-Pad ◄/►]: Girar Câmera 360° ([VIEW+R3] Reset)",
+				"• [VIEW + D-Pad ▲/▼]: Zoom da Câmera",
+			]},
+			{"title": "COMBATE & ARMAS", "col": FrontlineTheme.ACCENT_AMBER, "lines": [
+				"• [RT]: Disparar arma ou torreta manual",
+				"• [X]: Recarregar (Segurar: Controlar Torreta)",
+				"• [LB] / [RB]: Granada / Mina de Proximidade",
+				"• [L3] / [R3]: Alternar entre 4 Armas",
+			]},
+			{"title": "CONSTRUÇÃO & TORRETAS", "col": FrontlineTheme.ACCENT_GREEN, "lines": [
+				"• [D-Pad ▲/►/▼/◄]: Escolher Torreta/Barreira",
+				"• [A] Confirmar na Base | [B] Cancelar",
+				"• [B] Evoluir Torreta | Segurar [B] Desmontar",
+				"• [Y] Reparar / Reanimar / Alternar Foco",
+			]},
+			{"title": "EQUIPE & MENUS", "col": FrontlineTheme.TEXT_MAIN, "lines": [
+				"• [LB + RB]: Pular preparação entre ondas",
+				"• [X / Y / B]: Escolher carta Roguelike 1–3",
+				"• [VIEW]: Segurar para Placar & Extrato",
+				"• [MENU]: Abrir/Fechar Menu Tático",
+			]},
+		]
+	else:
+		sections = [
+			{"title": "MOVIMENTO & CÂMERA", "col": FrontlineTheme.ACCENT_CYAN, "lines": [
+				"• [W A S D]: Mover Soldado (sobe rampas)",
+				"• [Mouse]: Mirar 360° na arena | [ESPAÇO] Dash",
+				"• [RMB/MMB + Arrastar] ou [◄ / ►]: Girar Câmera 360°",
+				"• [HOME] Reset Ângulo | [RODA / +-]: Zoom Câmera",
+			]},
+			{"title": "COMBATE & ARMAS", "col": FrontlineTheme.ACCENT_AMBER, "lines": [
+				"• [LMB]: Disparar arma ou torreta manual",
+				"• [R]: Recarregar munição",
+				"• [Q] / [F]: Granada / Mina de Proximidade",
+				"• [Z] / [X]: Trocar entre 4 Armas",
+			]},
+			{"title": "CONSTRUÇÃO & TORRETAS", "col": FrontlineTheme.ACCENT_GREEN, "lines": [
+				"• [1-4] ou [B]: Modo Construção ([LMB]/[RMB])",
+				"• [C]: Assumir/Sair Controle Manual da Torreta",
+				"• [U] Evoluir | Segurar [V] Desmontar (60%)",
+				"• [E] Reparar / Sobrecarga | [T] Mudar Foco",
+			]},
+			{"title": "EQUIPE & MENUS", "col": FrontlineTheme.TEXT_MAIN, "lines": [
+				"• [F1] / [ENTER]: Pular preparação",
+				"• [1 / 2 / 3]: Escolher carta Roguelike",
+				"• [TAB]: Placar, Cartas & Extrato | [F11] Full",
+				"• [ESC]: Abrir/Fechar Menu Tático",
+			]},
+		]
+
+	var disp_f: Font = FrontlineTheme.get_display_font()
+	for sec: Dictionary in sections:
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var c_col: Color = sec["col"]
+		card.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(FrontlineTheme.BG_CARD, c_col * Color(1, 1, 1, 0.55), 1, 4, 12, 8))
+		var cvb := VBoxContainer.new()
+		cvb.add_theme_constant_override("separation", 4)
+		card.add_child(cvb)
+		var hdr := Label.new()
+		hdr.text = str(sec["title"])
+		hdr.add_theme_font_size_override("font_size", 13)
+		if disp_f != null:
+			hdr.add_theme_font_override("font", disp_f)
+		hdr.modulate = c_col
+		cvb.add_child(hdr)
+		var body := Label.new()
+		body.text = "\n".join(PackedStringArray(sec["lines"]))
+		body.add_theme_font_size_override("font_size", 12)
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cvb.add_child(body)
+		_pause_guide_grid.add_child(card)
+
+
+func _set_pause_zoom(val: float) -> void:
+	var clamped: float = clampf(val, 0.55, 1.40)
+	SaveManager.set_setting("camera_zoom", clamped, true)
+	if _match_world != null:
+		var p: PlayerSoldier = _match_world.get_local_player()
+		if p != null:
+			p.set_camera_zoom(clamped)
+	_refresh_pause_zoom_label()
+
+
+func _refresh_pause_zoom_label() -> void:
+	if _pause_zoom_lbl != null:
+		_pause_zoom_lbl.text = "%d%%" % roundi(SaveManager.get_camera_zoom() * 100.0)
+
+
+func _show_alert(msg: String, color: Color, duration: float) -> void:
+	alert_label.text = msg
+	alert_label.modulate = color
+	alert_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.06, 0.08, 0.12, 0.92), color, 2, 4, 14, 7))
+	alert_panel.visible = true
+	_alert_timer = duration
+
+
+func _get_rarity_color(rarity: int) -> Color:
+	match rarity:
+		CardData.Rarity.UNCOMMON:
+			return FrontlineTheme.ACCENT_GREEN
+		CardData.Rarity.RARE:
+			return FrontlineTheme.ACCENT_CYAN
+		CardData.Rarity.EPIC:
+			return Color(0.85, 0.42, 1.0)
+		CardData.Rarity.LEGENDARY:
+			return FrontlineTheme.ACCENT_AMBER
+		_:
+			return FrontlineTheme.TEXT_MAIN
+
+
+func _get_rarity_name(rarity: int) -> String:
+	match rarity:
+		CardData.Rarity.UNCOMMON:
+			return "INCOMUM"
+		CardData.Rarity.RARE:
+			return "RARA"
+		CardData.Rarity.EPIC:
+			return "ÉPICA"
+		CardData.Rarity.LEGENDARY:
+			return "LENDÁRIA"
+		_:
+			return "COMUM"
+
+
+func _get_category_name(cat: int) -> String:
+	match cat:
+		CardData.CardCategory.WEAPON:
+			return "ARMA"
+		CardData.CardCategory.TURRET:
+			return "TORRETA"
+		CardData.CardCategory.CHARACTER:
+			return "SOLDADO"
+		CardData.CardCategory.TEAM:
+			return "EQUIPE"
+		CardData.CardCategory.LEGENDARY:
+			return "LENDÁRIA"
+		_:
+			return "GERAL"
+
+
+func _build_stage14_hud_overlays() -> void:
+	# 1. Banner de perigo ambiental (Lava ativa / Água rasa)
+	_hazard_banner = PanelContainer.new()
+	_hazard_banner.name = "HazardAlertBanner"
+	_hazard_banner.visible = false
+	_hazard_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hazard_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_hazard_banner.offset_left = -240.0
+	_hazard_banner.offset_right = 240.0
+	_hazard_banner.offset_top = 152.0
+	_hazard_banner.offset_bottom = 192.0
+	_hazard_banner.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.22, 0.04, 0.02, 0.94), Color(1.0, 0.36, 0.08), 2, 5, 16, 8))
+	add_child(_hazard_banner)
+
+	_hazard_banner_lbl = Label.new()
+	_hazard_banner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hazard_banner_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var df: Font = FrontlineTheme.get_display_font()
+	if df != null:
+		_hazard_banner_lbl.add_theme_font_override("font", df)
+	_hazard_banner_lbl.add_theme_font_size_override("font_size", 15)
+	_hazard_banner_lbl.modulate = Color(1.0, 0.72, 0.25)
+	_hazard_banner.add_child(_hazard_banner_lbl)
+
+	# 2. Overlay de Salto Dimensional (Portal de Transição de Fase)
+	_warp_overlay = PanelContainer.new()
+	_warp_overlay.name = "StageWarpOverlay"
+	_warp_overlay.visible = false
+	_warp_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_warp_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_warp_overlay.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.03, 0.08, 0.16, 0.88), Color(0.24, 0.92, 1.0), 3, 0, 48, 48))
+	add_child(_warp_overlay)
+
+	var wcenter := CenterContainer.new()
+	wcenter.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_warp_overlay.add_child(wcenter)
+
+	var wbox := VBoxContainer.new()
+	wbox.custom_minimum_size = Vector2(680, 0)
+	wbox.add_theme_constant_override("separation", 12)
+	wcenter.add_child(wbox)
+
+	var wtitle := Label.new()
+	wtitle.text = "SALTO ORBITAL INICIADO"
+	wtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if df != null:
+		wtitle.add_theme_font_override("font", df)
+	wtitle.add_theme_font_size_override("font_size", 32)
+	wtitle.modulate = Color(0.28, 0.94, 1.0)
+	wbox.add_child(wtitle)
+
+	_warp_biome_lbl = Label.new()
+	_warp_biome_lbl.text = "TRANSPORTANDO PARA NOVA ZONA..."
+	_warp_biome_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if df != null:
+		_warp_biome_lbl.add_theme_font_override("font", df)
+	_warp_biome_lbl.add_theme_font_size_override("font_size", 20)
+	_warp_biome_lbl.modulate = FrontlineTheme.ACCENT_AMBER
+	wbox.add_child(_warp_biome_lbl)
+
+	var wsub := Label.new()
+	wsub.text = "100% DA SUCATA DE TORRETAS REEMBOLSADA (+120 BÔNUS DE RECONSTRUÇÃO) • CARTAS PRESERVADAS"
+	wsub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wsub.add_theme_font_size_override("font_size", 13)
+	wsub.modulate = FrontlineTheme.TEXT_MAIN
+	wbox.add_child(wsub)
+
+	_warp_bar = ProgressBar.new()
+	_warp_bar.custom_minimum_size = Vector2(520, 14)
+	_warp_bar.max_value = 100.0
+	_warp_bar.value = 0.0
+	_warp_bar.show_percentage = false
+	_warp_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(Color(0.28, 0.92, 1.0)))
+	wbox.add_child(_warp_bar)
+
+
+func _on_local_hazard_state_changed(hazard_type: StringName, active: bool) -> void:
+	if hazard_type == &"lava":
+		_hazard_lava_active = active
+	elif hazard_type == &"water":
+		_hazard_water_active = active
+	if _hazard_banner == null or _hazard_banner_lbl == null:
+		return
+	if _hazard_lava_active:
+		_hazard_banner.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.24, 0.04, 0.02, 0.95), Color(1.0, 0.32, 0.06), 2, 5, 16, 8))
+		_hazard_banner_lbl.text = "PERIGO: SOLO DE LAVA! SAIA DA FISSURA!"
+		_hazard_banner_lbl.modulate = Color(1.0, 0.72, 0.22)
+		_hazard_banner.visible = true
+	elif _hazard_water_active:
+		_hazard_banner.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.03, 0.14, 0.20, 0.90), Color(0.24, 0.85, 0.96), 2, 5, 16, 8))
+		_hazard_banner_lbl.text = "ÁGUA RASA (-18% VELOCIDADE)"
+		_hazard_banner_lbl.modulate = Color(0.45, 0.92, 1.0)
+		_hazard_banner.visible = true
+	else:
+		_hazard_banner.visible = false
+
+
+func _on_stage_portal_spawned(_world_pos: Vector3, next_map_name: String) -> void:
+	_show_alert("PORTAL DIMENSIONAL ABERTO NO CENTRO — ENTRE PARA AVANÇAR: %s!" % next_map_name.to_upper(), Color(0.68, 0.45, 1.0), 5.0)
+
+
+func _on_stage_transition_started(_next_map_id: StringName, next_map_name: String, stage_number: int) -> void:
+	if _warp_overlay == null:
+		return
+	if _warp_biome_lbl != null:
+		_warp_biome_lbl.text = "ESTÁGIO %02d — TRANSPORTANDO PARA %s" % [stage_number, next_map_name.to_upper()]
+	_warp_overlay.visible = true
+	_warp_overlay.modulate.a = 0.0
+	if _warp_bar != null:
+		_warp_bar.value = 0.0
+	if DisplayServer.get_name().to_lower().contains("headless"):
+		_warp_overlay.visible = false
+		return
+	var tw := create_tween()
+	tw.tween_property(_warp_overlay, "modulate:a", 1.0, 0.25)
+	if _warp_bar != null:
+		tw.parallel().tween_property(_warp_bar, "value", 100.0, 1.35)
+	tw.tween_interval(0.55)
+	tw.tween_property(_warp_overlay, "modulate:a", 0.0, 0.40)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(_warp_overlay):
+			_warp_overlay.visible = false
+	)

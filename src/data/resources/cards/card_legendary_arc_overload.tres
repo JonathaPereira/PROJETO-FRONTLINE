@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="CardData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://src/data/schemas/stat_modifier_data.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("2_mod")
+target_domain = &"weapon"
+stat_key = &"damage_mult"
+operation = 1
+value = 0.25
+granted_tags = Array[StringName]([&"synergy_arc_overload", &"element_shock"])
+required_tags = Array[StringName]([])
+
+[resource]
+script = ExtResource("1_card")
+id = &"card_legendary_arc_overload"
+display_name = "Tempestade Voltaica"
+description = "LENDÁRIA: +25% dano e inimigos com Choque liberam descarga elétrica em cadeia ao morrer."
+category = 4
+rarity = 4
+synergy_tags = Array[StringName]([&"element_shock"])
+required_tags = Array[StringName]([])
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1")])
+max_stacks = 1
+drop_weight = 0.45

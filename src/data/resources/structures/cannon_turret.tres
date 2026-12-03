@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="StructureData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/structure_data.gd" id="1_struct"]
+
+[resource]
+script = ExtResource("1_struct")
+id = &"cannon_turret"
+display_name = "Torreta de Canhão"
+structure_type = 0
+tags = Array[StringName]([&"torreta", &"pesado", &"explosivo"])
+blocks_navigation = true
+supports_manual_control = true
+scene_path = "res://src/systems/turrets/cannon_turret.tscn"
+scrap_cost = 135
+max_health = 240.0
+footprint_size = Vector2(2.6, 2.6)
+base_damage = 52.0
+attack_range = 20.0
+fire_rate = 0.72
+max_upgrade_level = 1
+overload_cooldown = 18.0

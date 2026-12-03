@@ -1,0 +1,44 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://src/systems/enemies/enemy_support.gd" id="1_sup"]
+[ext_resource type="Resource" path="res://src/data/resources/enemies/enemy_support.tres" id="2_data"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_sup"]
+radius = 0.55
+height = 1.6
+
+[sub_resource type="SphereMesh" id="SphereMesh_sup"]
+radius = 0.52
+height = 0.85
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_sup"]
+albedo_color = Color(0.38, 0.48, 0.96, 1)
+metallic = 0.45
+roughness = 0.32
+emission_enabled = true
+emission = Color(0.28, 0.38, 0.95, 1)
+emission_energy_multiplier = 1.1
+
+[node name="EnemySupport" type="CharacterBody3D" groups=["enemies"]]
+collision_layer = 8
+collision_mask = 31
+script = ExtResource("1_sup")
+enemy_data = ExtResource("2_data")
+uses_ranged_attack = true
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 0)
+shape = SubResource("CapsuleShape3D_sup")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+path_desired_distance = 0.85
+target_desired_distance = 1.8
+
+[node name="VisualRoot" type="Node3D" parent="."]
+
+[node name="BodyMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 0)
+mesh = SubResource("SphereMesh_sup")
+material_override = SubResource("StandardMaterial3D_sup")
+
+[node name="ServerSync" type="MultiplayerSynchronizer" parent="."]

@@ -1,0 +1,84 @@
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://src/systems/enemies/enemy_runner.gd" id="1_runner"]
+[ext_resource type="Resource" path="res://src/data/resources/enemies/enemy_runner.tres" id="2_data"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_runner"]
+radius = 0.78
+height = 1.65
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_runner"]
+radius = 0.32
+height = 1.35
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_runner"]
+albedo_color = Color(0.95, 0.54, 0.12, 1)
+roughness = 0.38
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dark_claw"]
+albedo_color = Color(0.24, 0.14, 0.08, 1)
+metallic = 0.35
+roughness = 0.4
+
+[sub_resource type="BoxMesh" id="BoxMesh_fin"]
+size = Vector3(0.14, 0.46, 0.72)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_fin"]
+albedo_color = Color(1.0, 0.82, 0.25, 1)
+emission_enabled = true
+emission = Color(1.0, 0.60, 0.12, 1)
+emission_energy_multiplier = 1.7
+
+[sub_resource type="BoxMesh" id="BoxMesh_blade"]
+size = Vector3(0.10, 0.16, 0.58)
+
+[sub_resource type="BoxMesh" id="BoxMesh_leg"]
+size = Vector3(0.14, 0.52, 0.16)
+
+[node name="EnemyRunner" type="CharacterBody3D" groups=["enemies"]]
+collision_layer = 8
+collision_mask = 31
+script = ExtResource("1_runner")
+enemy_data = ExtResource("2_data")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+shape = SubResource("CapsuleShape3D_runner")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+path_desired_distance = 0.85
+target_desired_distance = 1.6
+
+[node name="VisualRoot" type="Node3D" parent="."]
+
+[node name="BodyMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 0.173648, -0.984808, 0, 0.984808, 0.173648, 0, 0.68, 0)
+mesh = SubResource("CapsuleMesh_runner")
+material_override = SubResource("StandardMaterial3D_runner")
+
+[node name="CrestMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 0.939693, 0.34202, 0, -0.34202, 0.939693, 0, 1.02, -0.05)
+mesh = SubResource("BoxMesh_fin")
+material_override = SubResource("StandardMaterial3D_fin")
+
+[node name="ScytheL" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, -0.36, 0.66, 0.48)
+mesh = SubResource("BoxMesh_blade")
+material_override = SubResource("StandardMaterial3D_dark_claw")
+
+[node name="ScytheR" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.965926, 0, 0.258819, 0, 1, 0, -0.258819, 0, 0.965926, 0.36, 0.66, 0.48)
+mesh = SubResource("BoxMesh_blade")
+material_override = SubResource("StandardMaterial3D_dark_claw")
+
+[node name="LegL" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.32, 0.3, 0.1)
+mesh = SubResource("BoxMesh_leg")
+material_override = SubResource("StandardMaterial3D_dark_claw")
+
+[node name="LegR" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.32, 0.3, 0.1)
+mesh = SubResource("BoxMesh_leg")
+material_override = SubResource("StandardMaterial3D_dark_claw")
+
+[node name="ServerSync" type="MultiplayerSynchronizer" parent="."]

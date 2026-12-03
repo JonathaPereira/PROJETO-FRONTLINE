@@ -1,0 +1,108 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://src/systems/enemies/enemy_horde.gd" id="1_enemy"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_enemy"]
+radius = 0.62
+height = 1.72
+
+[sub_resource type="SphereMesh" id="SphereMesh_body"]
+radius = 0.44
+height = 0.82
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_body"]
+albedo_color = Color(0.76, 0.16, 0.16, 1)
+roughness = 0.44
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_chitin"]
+albedo_color = Color(0.28, 0.08, 0.10, 1)
+metallic = 0.25
+roughness = 0.35
+
+[sub_resource type="SphereMesh" id="SphereMesh_abdomen"]
+radius = 0.36
+height = 0.72
+
+[sub_resource type="BoxMesh" id="BoxMesh_mandible"]
+size = Vector3(0.12, 0.14, 0.46)
+
+[sub_resource type="BoxMesh" id="BoxMesh_plate"]
+size = Vector3(0.56, 0.14, 0.62)
+
+[sub_resource type="BoxMesh" id="BoxMesh_leg"]
+size = Vector3(0.10, 0.42, 0.12)
+
+[sub_resource type="SphereMesh" id="SphereMesh_eye"]
+radius = 0.09
+height = 0.18
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_eye"]
+shading_mode = 0
+albedo_color = Color(1.5, 0.85, 0.2, 1)
+
+[node name="EnemyHorde" type="CharacterBody3D" groups=["enemies"]]
+collision_layer = 8
+collision_mask = 31
+script = ExtResource("1_enemy")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.88, 0)
+shape = SubResource("CapsuleShape3D_enemy")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+path_desired_distance = 0.85
+target_desired_distance = 1.6
+
+[node name="VisualRoot" type="Node3D" parent="."]
+
+[node name="BodyMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.56, 0.12)
+mesh = SubResource("SphereMesh_body")
+material_override = SubResource("StandardMaterial3D_body")
+
+[node name="CarapacePlate" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 0.965926, -0.258819, 0, 0.258819, 0.965926, 0, 0.82, -0.05)
+mesh = SubResource("BoxMesh_plate")
+material_override = SubResource("StandardMaterial3D_chitin")
+
+[node name="AbdomenMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.50, -0.46)
+mesh = SubResource("SphereMesh_abdomen")
+material_override = SubResource("StandardMaterial3D_body")
+
+[node name="MandibleLeft" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.939693, 0, -0.34202, 0, 1, 0, 0.34202, 0, 0.939693, -0.22, 0.48, 0.54)
+mesh = SubResource("BoxMesh_mandible")
+material_override = SubResource("StandardMaterial3D_chitin")
+
+[node name="MandibleRight" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.939693, 0, 0.34202, 0, 1, 0, -0.34202, 0, 0.939693, 0.22, 0.48, 0.54)
+mesh = SubResource("BoxMesh_mandible")
+material_override = SubResource("StandardMaterial3D_chitin")
+
+[node name="LegFL" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.866025, 0.5, 0, -0.5, 0.866025, 0, 0, 0, 1, -0.45, 0.28, 0.24)
+mesh = SubResource("BoxMesh_leg")
+material_override = SubResource("StandardMaterial3D_chitin")
+
+[node name="LegFR" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.866025, -0.5, 0, 0.5, 0.866025, 0, 0, 0, 1, 0.45, 0.28, 0.24)
+mesh = SubResource("BoxMesh_leg")
+material_override = SubResource("StandardMaterial3D_chitin")
+
+[node name="LegRL" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.866025, 0.5, 0, -0.5, 0.866025, 0, 0, 0, 1, -0.42, 0.28, -0.34)
+mesh = SubResource("BoxMesh_leg")
+material_override = SubResource("StandardMaterial3D_chitin")
+
+[node name="LegRR" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.866025, -0.5, 0, 0.5, 0.866025, 0, 0, 0, 1, 0.42, 0.28, -0.34)
+mesh = SubResource("BoxMesh_leg")
+material_override = SubResource("StandardMaterial3D_chitin")
+
+[node name="EyesMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1.8, 0, 0, 0, 0.9, 0, 0, 0, 1, 0, 0.72, 0.44)
+mesh = SubResource("SphereMesh_eye")
+material_override = SubResource("StandardMaterial3D_eye")
+
+[node name="ServerSync" type="MultiplayerSynchronizer" parent="."]

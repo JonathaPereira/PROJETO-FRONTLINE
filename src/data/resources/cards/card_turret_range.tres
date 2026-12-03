@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="CardData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://src/data/schemas/stat_modifier_data.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("2_mod")
+target_domain = &"turret"
+stat_key = &"range_mult"
+operation = 1
+value = 0.20
+granted_tags = Array[StringName]([])
+required_tags = Array[StringName]([])
+
+[resource]
+script = ExtResource("1_card")
+id = &"card_turret_range"
+display_name = "Radar de Longo Alcance"
+description = "+20% de alcance de detecção e disparo para todas as suas torretas."
+category = 1
+rarity = 0
+synergy_tags = Array[StringName]([&"turret_tech"])
+required_tags = Array[StringName]([])
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1")])
+max_stacks = 3
+drop_weight = 1.2

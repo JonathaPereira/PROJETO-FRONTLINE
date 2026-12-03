@@ -1,0 +1,36 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://src/systems/combat/proximity_mine.gd" id="1_mine"]
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_disc"]
+top_radius = 0.42
+bottom_radius = 0.48
+height = 0.16
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_disc"]
+albedo_color = Color(0.22, 0.24, 0.28, 1)
+metallic = 0.6
+roughness = 0.4
+
+[sub_resource type="SphereMesh" id="SphereMesh_led"]
+radius = 0.11
+height = 0.22
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_led"]
+shading_mode = 0
+albedo_color = Color(1, 0.85, 0.25, 1)
+
+[node name="ProximityMine" type="Node3D" groups=["mines"]]
+script = ExtResource("1_mine")
+
+[node name="DiscMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, 0)
+mesh = SubResource("CylinderMesh_disc")
+material_override = SubResource("StandardMaterial3D_disc")
+
+[node name="LedMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0)
+mesh = SubResource("SphereMesh_led")
+material_override = SubResource("StandardMaterial3D_led")
+
+[node name="ServerSync" type="MultiplayerSynchronizer" parent="."]

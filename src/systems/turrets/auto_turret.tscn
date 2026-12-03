@@ -1,0 +1,89 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://src/systems/turrets/auto_turret.gd" id="1_turret"]
+[ext_resource type="Shader" path="res://assets/shaders/hazard_metal.gdshader" id="2_hazard"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_base"]
+size = Vector3(1.8, 1.8, 1.8)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_base"]
+top_radius = 0.72
+bottom_radius = 1.02
+height = 0.85
+radial_segments = 8
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_base"]
+shader = ExtResource("2_hazard")
+shader_parameter/base_metal = Vector3(0.22, 0.26, 0.32)
+shader_parameter/hazard_yellow = Vector3(0.92, 0.66, 0.12)
+shader_parameter/stripe_height = 0.28
+
+[sub_resource type="BoxMesh" id="BoxMesh_head"]
+size = Vector3(0.92, 0.56, 1.05)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_head"]
+albedo_color = Color(0.22, 0.62, 0.92, 1)
+metallic = 0.55
+roughness = 0.35
+
+[sub_resource type="BoxMesh" id="BoxMesh_ammo"]
+size = Vector3(0.42, 0.38, 0.52)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ammo"]
+albedo_color = Color(0.16, 0.18, 0.22, 1)
+metallic = 0.65
+roughness = 0.4
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_barrel"]
+top_radius = 0.075
+bottom_radius = 0.095
+height = 1.25
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_barrel"]
+albedo_color = Color(0.12, 0.13, 0.15, 1)
+metallic = 0.88
+roughness = 0.25
+
+[node name="AutoTurret" type="StaticBody3D" groups=["structures"]]
+collision_layer = 16
+collision_mask = 0
+script = ExtResource("1_turret")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("BoxShape3D_base")
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="."]
+radius = 1.45
+
+[node name="BaseMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.425, 0)
+mesh = SubResource("CylinderMesh_base")
+material_override = SubResource("ShaderMaterial_base")
+
+[node name="TurretHead" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.15, 0)
+
+[node name="HeadMesh" type="MeshInstance3D" parent="TurretHead"]
+mesh = SubResource("BoxMesh_head")
+material_override = SubResource("StandardMaterial3D_head")
+
+[node name="AmmoBox" type="MeshInstance3D" parent="TurretHead"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.58, 0, 0)
+mesh = SubResource("BoxMesh_ammo")
+material_override = SubResource("StandardMaterial3D_ammo")
+
+[node name="BarrelLeft" type="MeshInstance3D" parent="TurretHead"]
+transform = Transform3D(1, 0, 0, 0, -4.37114e-08, -1, 0, 1, -4.37114e-08, -0.18, 0.02, 0.78)
+mesh = SubResource("CylinderMesh_barrel")
+material_override = SubResource("StandardMaterial3D_barrel")
+
+[node name="BarrelRight" type="MeshInstance3D" parent="TurretHead"]
+transform = Transform3D(1, 0, 0, 0, -4.37114e-08, -1, 0, 1, -4.37114e-08, 0.18, 0.02, 0.78)
+mesh = SubResource("CylinderMesh_barrel")
+material_override = SubResource("StandardMaterial3D_barrel")
+
+[node name="MuzzlePoint" type="Marker3D" parent="TurretHead"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 1.45)
+
+[node name="ServerSync" type="MultiplayerSynchronizer" parent="."]

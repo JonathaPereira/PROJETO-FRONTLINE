@@ -1,0 +1,681 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://src/systems/ui/hud_ui.gd" id="1_hud"]
+[ext_resource type="Script" path="res://src/systems/ui/tactical_minimap.gd" id="2_mini"]
+[ext_resource type="Script" path="res://src/systems/ui/crosshair_overlay.gd" id="3_cross"]
+[ext_resource type="Script" path="res://src/systems/ui/tactical_edge_indicators.gd" id="4_edge"]
+
+[node name="HUDUI" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_hud")
+
+[node name="CrosshairOverlay" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_cross")
+
+[node name="DamageOverlay" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.85, 0.08, 0.08, 0)
+
+[node name="EdgeIndicators" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("4_edge")
+
+[node name="BossBarPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -250.0
+offset_top = 172.0
+offset_right = 250.0
+offset_bottom = 224.0
+grow_horizontal = 2
+
+[node name="VBox" type="VBoxContainer" parent="BossBarPanel"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="TopRow" type="HBoxContainer" parent="BossBarPanel/VBox"]
+layout_mode = 2
+
+[node name="BossNameLabel" type="Label" parent="BossBarPanel/VBox/TopRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "COLOSSO DE CERCO"
+
+[node name="BossPhaseLabel" type="Label" parent="BossBarPanel/VBox/TopRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "FASE 1"
+
+[node name="BossHPBar" type="ProgressBar" parent="BossBarPanel/VBox"]
+custom_minimum_size = Vector2(0, 16)
+layout_mode = 2
+max_value = 1650.0
+value = 1650.0
+show_percentage = false
+
+[node name="CorePanel" type="PanelContainer" parent="."]
+layout_mode = 1
+offset_left = 18.0
+offset_top = 14.0
+offset_right = 374.0
+offset_bottom = 124.0
+
+[node name="VBox" type="VBoxContainer" parent="CorePanel"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="HeaderRow" type="HBoxContainer" parent="CorePanel/VBox"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="CorePanel/VBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 15
+text = "OUTPOST CORE"
+
+[node name="StateBadge" type="Label" parent="CorePanel/VBox/HeaderRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "OPERACIONAL"
+
+[node name="ShieldRow" type="HBoxContainer" parent="CorePanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Lbl" type="Label" parent="CorePanel/VBox/ShieldRow"]
+custom_minimum_size = Vector2(62, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "ESCUDO"
+
+[node name="ShieldBar" type="ProgressBar" parent="CorePanel/VBox/ShieldRow"]
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+size_flags_horizontal = 3
+max_value = 200.0
+value = 200.0
+show_percentage = false
+
+[node name="ShieldVal" type="Label" parent="CorePanel/VBox/ShieldRow"]
+custom_minimum_size = Vector2(74, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "200/200"
+horizontal_alignment = 2
+
+[node name="HullRow" type="HBoxContainer" parent="CorePanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Lbl" type="Label" parent="CorePanel/VBox/HullRow"]
+custom_minimum_size = Vector2(62, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "CASCO"
+
+[node name="HullBar" type="ProgressBar" parent="CorePanel/VBox/HullRow"]
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+size_flags_horizontal = 3
+max_value = 400.0
+value = 400.0
+show_percentage = false
+
+[node name="HullVal" type="Label" parent="CorePanel/VBox/HullRow"]
+custom_minimum_size = Vector2(74, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "400/400"
+horizontal_alignment = 2
+
+[node name="WavePanel" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -182.0
+offset_top = 14.0
+offset_right = 182.0
+offset_bottom = 126.0
+grow_horizontal = 2
+
+[node name="VBox" type="VBoxContainer" parent="WavePanel"]
+layout_mode = 2
+theme_override_constants/separation = 3
+
+[node name="TopRow" type="HBoxContainer" parent="WavePanel/VBox"]
+layout_mode = 2
+
+[node name="WaveLabel" type="Label" parent="WavePanel/VBox/TopRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 18
+text = "ONDA 01 / 10"
+
+[node name="TimerLabel" type="Label" parent="WavePanel/VBox/TopRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "00:30"
+horizontal_alignment = 2
+
+[node name="PhaseLabel" type="Label" parent="WavePanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "PREPARAÇÃO (30s)"
+horizontal_alignment = 1
+
+[node name="EnemiesLabel" type="Label" parent="WavePanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "AMEAÇAS ATIVAS: 0"
+horizontal_alignment = 1
+
+[node name="SkipPrepButton" type="Button" parent="WavePanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "[F1 / ENTER] PRONTO — INICIAR ONDA"
+
+[node name="RadarPanel" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -210.0
+offset_top = 14.0
+offset_right = -18.0
+offset_bottom = 236.0
+grow_horizontal = 0
+
+[node name="VBox" type="VBoxContainer" parent="RadarPanel"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="TacticalMinimap" type="Control" parent="RadarPanel/VBox"]
+custom_minimum_size = Vector2(172, 162)
+layout_mode = 2
+script = ExtResource("2_mini")
+
+[node name="HintLabel" type="Label" parent="RadarPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "[TAB] PLACAR | [ESC] PAUSA"
+horizontal_alignment = 1
+
+[node name="AlertPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -280.0
+offset_top = 126.0
+offset_right = 280.0
+offset_bottom = 164.0
+grow_horizontal = 2
+
+[node name="AlertLabel" type="Label" parent="AlertPanel"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "ALERTA"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ContextPromptPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -280.0
+offset_top = -152.0
+offset_right = 280.0
+offset_bottom = -114.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="ContextLabel" type="Label" parent="ContextPromptPanel"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "INTERAÇÃO DISPONÍVEL"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BottomLeftSoldier" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 18.0
+offset_top = -178.0
+offset_right = 432.0
+offset_bottom = -14.0
+grow_vertical = 0
+
+[node name="VBox" type="VBoxContainer" parent="BottomLeftSoldier"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="HPBarRow" type="HBoxContainer" parent="BottomLeftSoldier/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="HPLbl" type="Label" parent="BottomLeftSoldier/VBox/HPBarRow"]
+custom_minimum_size = Vector2(34, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "HP"
+
+[node name="HPBar" type="ProgressBar" parent="BottomLeftSoldier/VBox/HPBarRow"]
+custom_minimum_size = Vector2(0, 16)
+layout_mode = 2
+size_flags_horizontal = 3
+value = 100.0
+show_percentage = false
+
+[node name="HPVal" type="Label" parent="BottomLeftSoldier/VBox/HPBarRow"]
+custom_minimum_size = Vector2(62, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "100"
+horizontal_alignment = 2
+
+[node name="WeaponRow" type="HBoxContainer" parent="BottomLeftSoldier/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="WeaponName" type="Label" parent="BottomLeftSoldier/VBox/WeaponRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 17
+text = "Fuzil de Assalto M41"
+
+[node name="AmmoValue" type="Label" parent="BottomLeftSoldier/VBox/WeaponRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 19
+text = "30 / 30"
+
+[node name="SubRow" type="HBoxContainer" parent="BottomLeftSoldier/VBox"]
+layout_mode = 2
+
+[node name="WeaponChips" type="Label" parent="BottomLeftSoldier/VBox/SubRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 11
+text = "[Z/X] 1:Assalto 2:Plasma 3:Granadas 4:Sniper"
+
+[node name="DashLabel" type="Label" parent="BottomLeftSoldier/VBox/SubRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "DASH OK"
+
+[node name="CardsCountLabel" type="Label" parent="BottomLeftSoldier/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "CARTAS ATIVAS: 0"
+
+[node name="BottomCenterDock" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -355.0
+offset_top = -114.0
+offset_right = 355.0
+offset_bottom = -14.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="VBox" type="VBoxContainer" parent="BottomCenterDock"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="SlotsRow" type="HBoxContainer" parent="BottomCenterDock/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Equip1Card" type="PanelContainer" parent="BottomCenterDock/VBox/SlotsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Label" type="Label" parent="BottomCenterDock/VBox/SlotsRow/Equip1Card"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "[Q] GRANADA\nPRONTO"
+horizontal_alignment = 1
+
+[node name="Equip2Card" type="PanelContainer" parent="BottomCenterDock/VBox/SlotsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Label" type="Label" parent="BottomCenterDock/VBox/SlotsRow/Equip2Card"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "[F] MINA\nPRONTO"
+horizontal_alignment = 1
+
+[node name="Sep" type="VSeparator" parent="BottomCenterDock/VBox/SlotsRow"]
+layout_mode = 2
+
+[node name="Build1Card" type="PanelContainer" parent="BottomCenterDock/VBox/SlotsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Label" type="Label" parent="BottomCenterDock/VBox/SlotsRow/Build1Card"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "[1] METRALH.\n60 SUC"
+horizontal_alignment = 1
+
+[node name="Build2Card" type="PanelContainer" parent="BottomCenterDock/VBox/SlotsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Label" type="Label" parent="BottomCenterDock/VBox/SlotsRow/Build2Card"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "[2] CANHÃO\n110 SUC"
+horizontal_alignment = 1
+
+[node name="Build3Card" type="PanelContainer" parent="BottomCenterDock/VBox/SlotsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Label" type="Label" parent="BottomCenterDock/VBox/SlotsRow/Build3Card"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "[3] GELO\n85 SUC"
+horizontal_alignment = 1
+
+[node name="Build4Card" type="PanelContainer" parent="BottomCenterDock/VBox/SlotsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Label" type="Label" parent="BottomCenterDock/VBox/SlotsRow/Build4Card"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "[4] BARREIRA\n40 SUC"
+horizontal_alignment = 1
+
+[node name="ActionHintLabel" type="Label" parent="BottomCenterDock/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "[LMB] Atirar | [R] Recarregar | [Espaço] Dash | [E] Reparar/Sobrecarga | [U] Evoluir Torreta | [1-4] Construir"
+horizontal_alignment = 1
+
+[node name="BottomRightWallet" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -270.0
+offset_top = -142.0
+offset_right = -18.0
+offset_bottom = -14.0
+grow_horizontal = 0
+grow_vertical = 0
+
+[node name="VBox" type="VBoxContainer" parent="BottomRightWallet"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Title" type="Label" parent="BottomRightWallet/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "CARTEIRA INDIVIDUAL"
+horizontal_alignment = 2
+
+[node name="ScrapValue" type="Label" parent="BottomRightWallet/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "160"
+horizontal_alignment = 2
+
+[node name="ScrapDelta" type="Label" parent="BottomRightWallet/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "SUCATAS"
+horizontal_alignment = 2
+
+[node name="ScoreboardPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -460.0
+offset_top = -220.0
+offset_right = 460.0
+offset_bottom = 220.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="ScoreboardPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="ScoreboardPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "PLACAR INDIVIDUAL DA MISSÃO & BUILD DE CARTAS"
+horizontal_alignment = 1
+
+[node name="RowsContainer" type="VBoxContainer" parent="ScoreboardPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 5
+
+[node name="HSep" type="HSeparator" parent="ScoreboardPanel/VBox"]
+layout_mode = 2
+
+[node name="TxTitle" type="Label" parent="ScoreboardPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "EXTRATO RECENTE DA CARTEIRA LOCAL:"
+
+[node name="TxLogLabel" type="Label" parent="ScoreboardPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "Sem movimentações ainda."
+autowrap_mode = 2
+
+[node name="CardPickerPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -490.0
+offset_top = -245.0
+offset_right = 490.0
+offset_bottom = 245.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="CardPickerPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Header" type="Label" parent="CardPickerPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 21
+text = "ARSENAL ROGUELIKE — ESCOLHA 1 DE 3 MELHORIAS"
+horizontal_alignment = 1
+
+[node name="Sub" type="Label" parent="CardPickerPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Clique em uma carta, use teclas [1] [2] [3] ou no Xbox [D-Pad ◄/► + A]"
+horizontal_alignment = 1
+
+[node name="CardsRow" type="HBoxContainer" parent="CardPickerPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 14
+
+[node name="PausePanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -410.0
+offset_top = -275.0
+offset_right = 410.0
+offset_bottom = 275.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="PausePanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="PausePanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "MENU TÁTICO DE OPERAÇÕES"
+horizontal_alignment = 1
+
+[node name="ControlsGuide" type="Label" parent="PausePanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_font_sizes/font_size = 12
+text = "CONTROLE XBOX (PADRÃO):
+• Analógico Esquerdo: Mover Soldado | Analógico Direito: Mirar 360°
+• [RT]: Atirar | [X]: Recarregar | [LT] ou [A]: Dash (esquiva)
+• [LB] / [RB]: Granada / Mina | [L3] / [R3]: Trocar Arma
+• [D-Pad ▲/►/▼/◄]: Selecionar Metralhadora / Canhão / Gelo / Barreira
+• Modo Construção: [A] Confirmar na Base/Grid | [B] Cancelar
+• Perto de Estrutura/CORE: Segurar [Y] Reparar / Reanimar / Sobrecarga | [B] Evoluir Torreta
+• [View / Back]: Placar & Cartas | [Menu / Start]: Pausar
+
+TECLADO & MOUSE:
+• [WASD]: Mover | [Mouse + LMB]: Mirar e Atirar | [R]: Recarregar | [Espaço]: Dash
+• [Q / F]: Granada / Mina | [Z / X]: Trocar Arma | [1-4 / B]: Construir | [U]: Evoluir Torreta
+• [E]: Reparar / Reanimar / Sobrecarga | [F1]: Pular Prep. | [F11]: Tela Cheia | [TAB]: Placar"
+autowrap_mode = 2
+
+[node name="AudioRow" type="HBoxContainer" parent="PausePanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="AudioTitle" type="Label" parent="PausePanel/VBox/AudioRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "ÁUDIO MASTER:"
+
+[node name="VolumeDownButton" type="Button" parent="PausePanel/VBox/AudioRow"]
+custom_minimum_size = Vector2(46, 0)
+layout_mode = 2
+text = "-"
+
+[node name="VolumeLabel" type="Label" parent="PausePanel/VBox/AudioRow"]
+custom_minimum_size = Vector2(56, 0)
+layout_mode = 2
+text = "80%"
+horizontal_alignment = 1
+
+[node name="VolumeUpButton" type="Button" parent="PausePanel/VBox/AudioRow"]
+custom_minimum_size = Vector2(46, 0)
+layout_mode = 2
+text = "+"
+
+[node name="MuteButton" type="Button" parent="PausePanel/VBox/AudioRow"]
+custom_minimum_size = Vector2(110, 0)
+layout_mode = 2
+text = "MUDO: NÃO"
+
+[node name="ButtonsRow" type="HBoxContainer" parent="PausePanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ResumeButton" type="Button" parent="PausePanel/VBox/ButtonsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "CONTINUAR (ESC)"
+
+[node name="FullscreenButton" type="Button" parent="PausePanel/VBox/ButtonsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "TELA CHEIA (F11)"
+
+[node name="LobbyButton" type="Button" parent="PausePanel/VBox/ButtonsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "SAIR PARA O LOBBY"
+
+[node name="ResultPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -380.0
+offset_top = -225.0
+offset_right = 380.0
+offset_bottom = 225.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="ResultPanel"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="ResultTitle" type="Label" parent="ResultPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "RESULTADO"
+horizontal_alignment = 1
+
+[node name="ResultSummary" type="Label" parent="ResultPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_font_sizes/font_size = 13
+autowrap_mode = 2
+
+[node name="BackButton" type="Button" parent="ResultPanel/VBox"]
+layout_mode = 2
+text = "VOLTAR AO LOBBY"

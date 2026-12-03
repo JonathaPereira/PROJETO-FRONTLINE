@@ -1,0 +1,93 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://src/systems/enemies/enemy_artillery.gd" id="1_art"]
+[ext_resource type="Resource" path="res://src/data/resources/enemies/enemy_artillery.tres" id="2_data"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_art"]
+radius = 0.5
+height = 1.6
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_art"]
+top_radius = 0.42
+bottom_radius = 0.64
+height = 1.35
+radial_segments = 6
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_art"]
+albedo_color = Color(0.82, 0.16, 0.42, 1)
+metallic = 0.35
+roughness = 0.42
+
+[sub_resource type="BoxMesh" id="BoxMesh_stabilizer"]
+size = Vector3(0.24, 0.42, 0.68)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_cannon"]
+top_radius = 0.14
+bottom_radius = 0.20
+height = 1.25
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_cannon"]
+albedo_color = Color(0.16, 0.18, 0.22, 1)
+metallic = 0.8
+roughness = 0.32
+
+[sub_resource type="SphereMesh" id="SphereMesh_sac"]
+radius = 0.34
+height = 0.68
+
+[sub_resource type="SphereMesh" id="SphereMesh_muzzle_glow"]
+radius = 0.15
+height = 0.30
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_glow"]
+shading_mode = 0
+albedo_color = Color(1.5, 0.25, 0.45, 1)
+
+[node name="EnemyArtillery" type="CharacterBody3D" groups=["enemies"]]
+collision_layer = 8
+collision_mask = 31
+script = ExtResource("1_art")
+enemy_data = ExtResource("2_data")
+uses_ranged_attack = true
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
+shape = SubResource("CapsuleShape3D_art")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+path_desired_distance = 0.85
+target_desired_distance = 1.8
+
+[node name="VisualRoot" type="Node3D" parent="."]
+
+[node name="BodyMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.70, 0)
+mesh = SubResource("CylinderMesh_art")
+material_override = SubResource("StandardMaterial3D_art")
+
+[node name="StabilizerL" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.939693, 0, -0.34202, 0, 1, 0, 0.34202, 0, 0.939693, -0.58, 0.26, 0)
+mesh = SubResource("BoxMesh_stabilizer")
+material_override = SubResource("StandardMaterial3D_cannon")
+
+[node name="StabilizerR" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.939693, 0, 0.34202, 0, 1, 0, -0.34202, 0, 0.939693, 0.58, 0.26, 0)
+mesh = SubResource("BoxMesh_stabilizer")
+material_override = SubResource("StandardMaterial3D_cannon")
+
+[node name="PlasmaSac" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, -0.42)
+mesh = SubResource("SphereMesh_sac")
+material_override = SubResource("StandardMaterial3D_glow")
+
+[node name="CannonMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, -4.37114e-08, -1, 0, 1, -4.37114e-08, 0, 1.32, 0.42)
+mesh = SubResource("CylinderMesh_cannon")
+material_override = SubResource("StandardMaterial3D_cannon")
+
+[node name="CannonGlow" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.32, 1.05)
+mesh = SubResource("SphereMesh_muzzle_glow")
+material_override = SubResource("StandardMaterial3D_glow")
+
+[node name="ServerSync" type="MultiplayerSynchronizer" parent="."]

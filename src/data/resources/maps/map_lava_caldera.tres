@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="MapData" load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/map_data.gd" id="1_map"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/wave_01.tres" id="2_w1"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/wave_02.tres" id="3_w2"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/wave_03.tres" id="4_w3"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/wave_04.tres" id="5_w4"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/wave_05_boss.tres" id="6_w5"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/wave_06.tres" id="7_w6"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/wave_07.tres" id="8_w7"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/wave_08.tres" id="9_w8"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/wave_09.tres" id="10_w9"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/wave_10_boss.tres" id="11_w10"]
+
+[resource]
+script = ExtResource("1_map")
+id = &"lava_caldera"
+display_name = "Caldeira Vulcânica"
+scene_path = "res://src/maps/outpost_alpha.tscn"
+waves = Array[Resource("res://src/data/schemas/wave_data.gd")]([ExtResource("2_w1"), ExtResource("3_w2"), ExtResource("4_w3"), ExtResource("5_w4"), ExtResource("6_w5"), ExtResource("7_w6"), ExtResource("8_w7"), ExtResource("9_w8"), ExtResource("10_w9"), ExtResource("11_w10")])
+bounds_size = Vector2(108.0, 108.0)
+core_max_shield = 200.0
+core_shield_regen_delay = 5.0
+core_shield_regen_rate = 20.0
+core_max_hull = 400.0
+starting_scrap_per_player = 165

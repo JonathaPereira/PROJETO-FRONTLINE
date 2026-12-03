@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EquipmentData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/equipment_data.gd" id="1_equip"]
+
+[resource]
+script = ExtResource("1_equip")
+id = &"portable_mine"
+display_name = "Mina de Proximidade"
+description = "Mina implantada no solo que detona quando inimigos se aproximam."
+equipment_type = 6
+tags = Array[StringName]([&"explosivo", &"armadilha"])
+scrap_cost = 0
+cooldown = 10.0
+max_charges = 1
+duration = 0.0
+effect_radius = 4.5
+effect_power = 115.0

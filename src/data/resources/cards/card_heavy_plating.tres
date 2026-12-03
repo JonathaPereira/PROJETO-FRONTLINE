@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="CardData" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://src/data/schemas/stat_modifier_data.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("2_mod")
+target_domain = &"player"
+stat_key = &"max_hp_flat"
+operation = 0
+value = 35.0
+granted_tags = Array[StringName]([&"defense"])
+required_tags = Array[StringName]([])
+
+[sub_resource type="Resource" id="Resource_mod2"]
+script = ExtResource("2_mod")
+target_domain = &"player"
+stat_key = &"damage_taken_mult"
+operation = 1
+value = -0.15
+granted_tags = Array[StringName]([])
+required_tags = Array[StringName]([])
+
+[resource]
+script = ExtResource("1_card")
+id = &"card_heavy_plating"
+display_name = "Exoesqueleto Pesado"
+description = "+35 de HP máximo e reduz em 15% o dano recebido pelo soldado."
+category = 2
+rarity = 0
+synergy_tags = Array[StringName]([&"defense"])
+required_tags = Array[StringName]([])
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1"), SubResource("Resource_mod2")])
+max_stacks = 3
+drop_weight = 1.1

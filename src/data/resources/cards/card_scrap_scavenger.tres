@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="CardData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://src/data/schemas/stat_modifier_data.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("2_mod")
+target_domain = &"player"
+stat_key = &"scrap_gain_mult"
+operation = 1
+value = 0.25
+granted_tags = Array[StringName]([&"economy"])
+required_tags = Array[StringName]([])
+
+[resource]
+script = ExtResource("1_card")
+id = &"card_scrap_scavenger"
+display_name = "Saqueador de Sucata"
+description = "Equipe/Build: +25% de sucata recebida por abates e bônus de onda."
+category = 3
+rarity = 1
+synergy_tags = Array[StringName]([&"economy"])
+required_tags = Array[StringName]([])
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1")])
+max_stacks = 2
+drop_weight = 1.0

@@ -1,0 +1,64 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://src/systems/turrets/defense_barrier.gd" id="1_barrier"]
+[ext_resource type="Resource" path="res://src/data/resources/structures/defense_barrier.tres" id="2_data"]
+[ext_resource type="Shader" path="res://assets/shaders/hazard_metal.gdshader" id="3_hazard"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_wall"]
+size = Vector3(3.4, 1.7, 1.5)
+
+[sub_resource type="BoxMesh" id="BoxMesh_wall"]
+size = Vector3(3.4, 1.55, 1.35)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_wall"]
+shader = ExtResource("3_hazard")
+shader_parameter/base_metal = Vector3(0.28, 0.34, 0.42)
+shader_parameter/hazard_yellow = Vector3(0.92, 0.66, 0.12)
+shader_parameter/stripe_height = 0.32
+
+[sub_resource type="BoxMesh" id="BoxMesh_rib"]
+size = Vector3(0.32, 1.72, 1.58)
+
+[sub_resource type="BoxMesh" id="BoxMesh_top"]
+size = Vector3(3.1, 0.14, 0.9)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_glow"]
+albedo_color = Color(0.20, 0.78, 1.0, 1)
+emission_enabled = true
+emission = Color(0.15, 0.65, 0.95, 1)
+emission_energy_multiplier = 1.4
+
+[node name="DefenseBarrier" type="StaticBody3D" groups=["structures"]]
+collision_layer = 18
+collision_mask = 0
+script = ExtResource("1_barrier")
+structure_data = ExtResource("2_data")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+shape = SubResource("BoxShape3D_wall")
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="."]
+radius = 1.9
+
+[node name="WallMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.78, 0)
+mesh = SubResource("BoxMesh_wall")
+material_override = SubResource("ShaderMaterial_wall")
+
+[node name="RibLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.25, 0.86, 0)
+mesh = SubResource("BoxMesh_rib")
+material_override = SubResource("ShaderMaterial_wall")
+
+[node name="RibRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.25, 0.86, 0)
+mesh = SubResource("BoxMesh_rib")
+material_override = SubResource("ShaderMaterial_wall")
+
+[node name="TopStrip" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, 0)
+mesh = SubResource("BoxMesh_top")
+material_override = SubResource("StandardMaterial3D_glow")
+
+[node name="ServerSync" type="MultiplayerSynchronizer" parent="."]

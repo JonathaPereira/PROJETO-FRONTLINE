@@ -1,0 +1,90 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://src/systems/enemies/enemy_brute.gd" id="1_brute"]
+[ext_resource type="Resource" path="res://src/data/resources/enemies/enemy_brute.tres" id="2_data"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_brute"]
+size = Vector3(1.5, 2.2, 1.5)
+
+[sub_resource type="BoxMesh" id="BoxMesh_brute"]
+size = Vector3(1.38, 1.85, 1.25)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_brute"]
+albedo_color = Color(0.46, 0.14, 0.56, 1)
+metallic = 0.28
+roughness = 0.48
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_armor"]
+albedo_color = Color(0.18, 0.12, 0.24, 1)
+metallic = 0.65
+roughness = 0.35
+
+[sub_resource type="BoxMesh" id="BoxMesh_shoulders"]
+size = Vector3(1.96, 0.60, 1.02)
+
+[sub_resource type="BoxMesh" id="BoxMesh_arm"]
+size = Vector3(0.44, 1.18, 0.48)
+
+[sub_resource type="BoxMesh" id="BoxMesh_horn"]
+size = Vector3(0.20, 0.48, 0.20)
+
+[sub_resource type="SphereMesh" id="SphereMesh_core"]
+radius = 0.30
+height = 0.60
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_core"]
+shading_mode = 0
+albedo_color = Color(1.35, 0.35, 1.55, 1)
+
+[node name="EnemyBrute" type="CharacterBody3D" groups=["enemies"]]
+collision_layer = 8
+collision_mask = 31
+script = ExtResource("1_brute")
+enemy_data = ExtResource("2_data")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+shape = SubResource("BoxShape3D_brute")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+path_desired_distance = 0.95
+target_desired_distance = 1.9
+
+[node name="VisualRoot" type="Node3D" parent="."]
+
+[node name="BodyMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 0)
+mesh = SubResource("BoxMesh_brute")
+material_override = SubResource("StandardMaterial3D_brute")
+
+[node name="ShouldersMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.72, 0.08)
+mesh = SubResource("BoxMesh_shoulders")
+material_override = SubResource("StandardMaterial3D_armor")
+
+[node name="HornL" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.939693, 0, 0, 0, 0.939693, -0.34202, 0, 0.34202, 0.939693, -0.52, 2.15, 0.25)
+mesh = SubResource("BoxMesh_horn")
+material_override = SubResource("StandardMaterial3D_armor")
+
+[node name="HornR" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0.939693, 0, 0, 0, 0.939693, -0.34202, 0, 0.34202, 0.939693, 0.52, 2.15, 0.25)
+mesh = SubResource("BoxMesh_horn")
+material_override = SubResource("StandardMaterial3D_armor")
+
+[node name="ArmLeft" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 0.939693, 0.34202, 0, -0.34202, 0.939693, -0.88, 0.95, 0.25)
+mesh = SubResource("BoxMesh_arm")
+material_override = SubResource("StandardMaterial3D_brute")
+
+[node name="ArmRight" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 0.939693, 0.34202, 0, -0.34202, 0.939693, 0.88, 0.95, 0.25)
+mesh = SubResource("BoxMesh_arm")
+material_override = SubResource("StandardMaterial3D_brute")
+
+[node name="ChestCore" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 0.58)
+mesh = SubResource("SphereMesh_core")
+material_override = SubResource("StandardMaterial3D_core")
+
+[node name="ServerSync" type="MultiplayerSynchronizer" parent="."]

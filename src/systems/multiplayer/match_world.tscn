@@ -1,0 +1,79 @@
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://src/systems/multiplayer/match_world.gd" id="1_mw"]
+[ext_resource type="PackedScene" path="res://src/maps/outpost_alpha.tscn" id="2_map"]
+[ext_resource type="PackedScene" path="res://src/systems/mission/core_machine.tscn" id="3_core"]
+[ext_resource type="Script" path="res://src/systems/building/navigation_validator.gd" id="4_nav"]
+[ext_resource type="Script" path="res://src/systems/economy/economy_manager.gd" id="5_eco"]
+[ext_resource type="Script" path="res://src/systems/economy/score_manager.gd" id="6_score"]
+[ext_resource type="Script" path="res://src/systems/building/building_manager.gd" id="7_build"]
+[ext_resource type="Script" path="res://src/systems/waves/wave_director.gd" id="8_waves"]
+[ext_resource type="Script" path="res://src/systems/mission/mission_manager.gd" id="9_mission"]
+[ext_resource type="PackedScene" path="res://src/systems/ui/hud_ui.tscn" id="10_hud"]
+[ext_resource type="Script" path="res://src/systems/roguelike/roguelike_manager.gd" id="11_rogue"]
+
+[node name="MatchWorld" type="Node3D"]
+script = ExtResource("1_mw")
+
+[node name="MapRoot" type="Node3D" parent="."]
+
+[node name="OutpostAlphaMap" parent="MapRoot" instance=ExtResource("2_map")]
+
+[node name="CoreMachine" parent="." instance=ExtResource("3_core")]
+
+[node name="PlayersContainer" type="Node3D" parent="."]
+
+[node name="EnemiesContainer" type="Node3D" parent="."]
+
+[node name="StructuresContainer" type="Node3D" parent="."]
+
+[node name="ProjectilesContainer" type="Node3D" parent="."]
+
+[node name="EffectsContainer" type="Node3D" parent="."]
+
+[node name="LootContainer" type="Node3D" parent="."]
+
+[node name="Spawners" type="Node" parent="."]
+
+[node name="PlayersSpawner" type="MultiplayerSpawner" parent="Spawners"]
+_spawnable_scenes = PackedStringArray("res://src/systems/player/player_soldier.tscn")
+spawn_path = NodePath("../../PlayersContainer")
+
+[node name="EnemiesSpawner" type="MultiplayerSpawner" parent="Spawners"]
+_spawnable_scenes = PackedStringArray("res://src/systems/enemies/enemy_horde.tscn", "res://src/systems/enemies/enemy_runner.tscn", "res://src/systems/enemies/enemy_brute.tscn", "res://src/systems/enemies/enemy_artillery.tscn", "res://src/systems/enemies/enemy_support.tscn", "res://src/systems/enemies/enemy_boss.tscn")
+spawn_path = NodePath("../../EnemiesContainer")
+
+[node name="StructuresSpawner" type="MultiplayerSpawner" parent="Spawners"]
+_spawnable_scenes = PackedStringArray("res://src/systems/turrets/auto_turret.tscn", "res://src/systems/turrets/cannon_turret.tscn", "res://src/systems/turrets/freeze_turret.tscn", "res://src/systems/turrets/defense_barrier.tscn", "res://src/systems/combat/proximity_mine.tscn")
+spawn_path = NodePath("../../StructuresContainer")
+
+[node name="LootSpawner" type="MultiplayerSpawner" parent="Spawners"]
+_spawnable_scenes = PackedStringArray("res://src/systems/loot/supply_crate.tscn", "res://src/systems/mission/story_relay.tscn")
+spawn_path = NodePath("../../LootContainer")
+
+[node name="MatchSystems" type="Node" parent="."]
+
+[node name="NavigationValidator" type="Node" parent="MatchSystems"]
+script = ExtResource("4_nav")
+
+[node name="EconomyManager" type="Node" parent="MatchSystems"]
+script = ExtResource("5_eco")
+
+[node name="ScoreManager" type="Node" parent="MatchSystems"]
+script = ExtResource("6_score")
+
+[node name="BuildingManager" type="Node" parent="MatchSystems"]
+script = ExtResource("7_build")
+
+[node name="WaveDirector" type="Node" parent="MatchSystems"]
+script = ExtResource("8_waves")
+
+[node name="MissionManager" type="Node" parent="MatchSystems"]
+script = ExtResource("9_mission")
+
+[node name="RoguelikeManager" type="Node" parent="MatchSystems"]
+script = ExtResource("11_rogue")
+
+[node name="HUDRoot" type="CanvasLayer" parent="."]
+
+[node name="HUDUI" parent="HUDRoot" instance=ExtResource("10_hud")]

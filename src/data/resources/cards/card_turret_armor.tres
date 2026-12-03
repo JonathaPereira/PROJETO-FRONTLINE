@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="CardData" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://src/data/schemas/stat_modifier_data.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("2_mod")
+target_domain = &"turret"
+stat_key = &"max_hp_mult"
+operation = 1
+value = 0.35
+granted_tags = Array[StringName]([])
+required_tags = Array[StringName]([])
+
+[sub_resource type="Resource" id="Resource_mod2"]
+script = ExtResource("2_mod")
+target_domain = &"player"
+stat_key = &"repair_speed_mult"
+operation = 1
+value = 0.15
+granted_tags = Array[StringName]([])
+required_tags = Array[StringName]([])
+
+[resource]
+script = ExtResource("1_card")
+id = &"card_turret_armor"
+display_name = "Blindagem Reforçada"
+description = "+35% de HP máximo para suas estruturas e +15% de velocidade de reparo."
+category = 1
+rarity = 1
+synergy_tags = Array[StringName]([&"defense"])
+required_tags = Array[StringName]([])
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1"), SubResource("Resource_mod2")])
+max_stacks = 3
+drop_weight = 1.05

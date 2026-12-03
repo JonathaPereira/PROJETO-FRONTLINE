@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="StructureData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/structure_data.gd" id="1_struct"]
+
+[resource]
+script = ExtResource("1_struct")
+id = &"auto_turret"
+display_name = "Metralhadora Automática"
+structure_type = 0
+tags = Array[StringName]([&"torreta", &"balistico"])
+blocks_navigation = true
+supports_manual_control = true
+scene_path = "res://src/systems/turrets/auto_turret.tscn"
+scrap_cost = 75
+max_health = 180.0
+footprint_size = Vector2(2.4, 2.4)
+base_damage = 12.0
+attack_range = 16.5
+fire_rate = 4.6
+max_upgrade_level = 1
+overload_cooldown = 18.0

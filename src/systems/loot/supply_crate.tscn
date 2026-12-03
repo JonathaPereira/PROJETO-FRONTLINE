@@ -1,0 +1,50 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://src/systems/loot/supply_crate.gd" id="1_crate"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_crate"]
+size = Vector3(1.15, 0.78, 1.15)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_crate"]
+albedo_color = Color(0.95, 0.72, 0.16, 1)
+metallic = 0.65
+roughness = 0.30
+emission_enabled = true
+emission = Color(0.85, 0.58, 0.10, 1)
+emission_energy_multiplier = 0.85
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_beacon"]
+top_radius = 0.18
+bottom_radius = 0.42
+height = 3.2
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_beacon"]
+shading_mode = 0
+transparency = 1
+albedo_color = Color(0.25, 0.90, 1.0, 0.24)
+
+[node name="SupplyCrate" type="Node3D" groups=["supply_crates"]]
+script = ExtResource("1_crate")
+
+[node name="VisualRoot" type="Node3D" parent="."]
+
+[node name="CrateMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+mesh = SubResource("BoxMesh_crate")
+material_override = SubResource("StandardMaterial3D_crate")
+
+[node name="BeaconMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+mesh = SubResource("CylinderMesh_beacon")
+material_override = SubResource("StandardMaterial3D_beacon")
+
+[node name="Label3D" type="Label3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
+pixel_size = 0.01
+billboard = 1
+no_depth_test = true
+text = "+SUPRIMENTOS"
+font_size = 20
+modulate = Color(1, 0.88, 0.28, 1)
+
+[node name="ServerSync" type="MultiplayerSynchronizer" parent="."]

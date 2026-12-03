@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/enemy_data.gd" id="1_enemy"]
+
+[resource]
+script = ExtResource("1_enemy")
+id = &"enemy_artillery"
+display_name = "Artilheiro"
+category = 3
+tags = Array[StringName]([&"distancia", &"supressao"])
+scene_path = "res://src/systems/enemies/enemy_artillery.tscn"
+max_health = 75.0
+move_speed = 3.0
+attack_damage = 16.0
+structure_damage_multiplier = 1.1
+attack_range = 17.5
+attack_cooldown = 2.4
+scrap_reward = 20
+score_reward = 200
+priority_core = 0.9
+priority_player = 1.75
+priority_turret = 1.85
+priority_barrier = 0.5

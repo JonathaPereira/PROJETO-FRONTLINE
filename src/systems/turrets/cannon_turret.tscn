@@ -1,0 +1,78 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://src/systems/turrets/cannon_turret.gd" id="1_cannon"]
+[ext_resource type="Resource" path="res://src/data/resources/structures/cannon_turret.tres" id="2_data"]
+[ext_resource type="Shader" path="res://assets/shaders/hazard_metal.gdshader" id="3_hazard"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_base"]
+size = Vector3(2.1, 2.0, 2.1)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_base"]
+top_radius = 0.88
+bottom_radius = 1.2
+height = 0.95
+radial_segments = 8
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_base"]
+shader = ExtResource("3_hazard")
+shader_parameter/base_metal = Vector3(0.24, 0.22, 0.20)
+shader_parameter/hazard_yellow = Vector3(0.92, 0.66, 0.12)
+shader_parameter/stripe_height = 0.30
+
+[sub_resource type="BoxMesh" id="BoxMesh_head"]
+size = Vector3(1.22, 0.72, 1.38)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_head"]
+albedo_color = Color(0.92, 0.48, 0.14, 1)
+metallic = 0.45
+roughness = 0.38
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_barrel"]
+top_radius = 0.17
+bottom_radius = 0.22
+height = 1.75
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_barrel"]
+albedo_color = Color(0.14, 0.15, 0.17, 1)
+metallic = 0.88
+roughness = 0.28
+
+[sub_resource type="BoxMesh" id="BoxMesh_brake"]
+size = Vector3(0.46, 0.42, 0.32)
+
+[node name="CannonTurret" type="StaticBody3D" groups=["structures"]]
+collision_layer = 16
+collision_mask = 0
+script = ExtResource("1_cannon")
+structure_data = ExtResource("2_data")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, 0)
+shape = SubResource("BoxShape3D_base")
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="."]
+radius = 1.65
+
+[node name="BaseMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.475, 0)
+mesh = SubResource("CylinderMesh_base")
+material_override = SubResource("ShaderMaterial_base")
+
+[node name="TurretHead" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.32, 0)
+
+[node name="HeadMesh" type="MeshInstance3D" parent="TurretHead"]
+mesh = SubResource("BoxMesh_head")
+material_override = SubResource("StandardMaterial3D_head")
+
+[node name="BarrelMesh" type="MeshInstance3D" parent="TurretHead"]
+transform = Transform3D(1, 0, 0, 0, -4.37114e-08, -1, 0, 1, -4.37114e-08, 0, 0.05, 1.1)
+mesh = SubResource("CylinderMesh_barrel")
+material_override = SubResource("StandardMaterial3D_barrel")
+
+[node name="MuzzleBrake" type="MeshInstance3D" parent="TurretHead"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 1.92)
+mesh = SubResource("BoxMesh_brake")
+material_override = SubResource("StandardMaterial3D_barrel")
+
+[node name="ServerSync" type="MultiplayerSynchronizer" parent="."]

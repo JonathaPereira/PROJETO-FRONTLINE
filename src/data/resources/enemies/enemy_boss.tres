@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/enemy_data.gd" id="1_enemy"]
+
+[resource]
+script = ExtResource("1_enemy")
+id = &"enemy_boss"
+display_name = "Colosso de Cerco"
+category = 5
+tags = Array[StringName]([&"chefe", &"blindado", &"cerco"])
+scene_path = "res://src/systems/enemies/enemy_boss.tscn"
+max_health = 1850.0
+move_speed = 2.5
+attack_damage = 42.0
+structure_damage_multiplier = 2.0
+attack_range = 3.2
+attack_cooldown = 1.4
+scrap_reward = 180
+score_reward = 1200
+priority_core = 1.35
+priority_player = 1.15
+priority_turret = 1.0
+priority_barrier = 0.9

@@ -1,0 +1,63 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://src/maps/menu_backdrop_3d.gd" id="1_bg"]
+[ext_resource type="Texture2D" path="res://assets/textures/hdri/approaching_storm_1k.hdr" id="2_hdr"]
+[ext_resource type="PackedScene" path="res://src/systems/mission/core_machine.tscn" id="3_core"]
+
+[sub_resource type="PanoramaSkyMaterial" id="PanoramaSkyMaterial_bg"]
+panorama = ExtResource("2_hdr")
+energy_multiplier = 0.85
+
+[sub_resource type="Sky" id="Sky_bg"]
+sky_material = SubResource("PanoramaSkyMaterial_bg")
+
+[sub_resource type="Environment" id="Environment_bg"]
+background_mode = 2
+sky = SubResource("Sky_bg")
+ambient_light_source = 3
+ambient_light_color = Color(0.55, 0.62, 0.78, 1)
+ambient_light_energy = 0.55
+tonemap_mode = 3
+tonemap_exposure = 1.05
+glow_enabled = true
+glow_intensity = 0.45
+glow_bloom = 0.14
+fog_enabled = true
+fog_light_color = Color(0.11, 0.08, 0.09, 1)
+fog_density = 0.0052
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_bg"]
+size = Vector2(260, 260)
+
+[node name="MenuBackdrop3D" type="Node3D"]
+script = ExtResource("1_bg")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_bg")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.766044, -0.368688, 0.525882, 0, 0.819152, 0.573576, -0.642788, -0.439385, 0.627507, 0, 26, 0)
+light_color = Color(1, 0.74, 0.46, 1)
+light_energy = 1.85
+shadow_enabled = true
+directional_shadow_mode = 1
+
+[node name="FloorMesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("PlaneMesh_bg")
+
+[node name="CoreShowcase" parent="." instance=ExtResource("3_core")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.0, 0.0, -2.0)
+
+[node name="ActorAnchor" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.4, 0.0, 2.2)
+
+[node name="PropAnchor" type="Node3D" parent="."]
+
+[node name="CameraPivot" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.0, -1.0)
+
+[node name="Camera3D" type="Camera3D" parent="CameraPivot"]
+transform = Transform3D(0.956305, -0.146245, 0.253304, 0, 0.866025, 0.500000, -0.292372, -0.478152, 0.828184, 3.2, 13.0, 23.0)
+fov = 44.0
+near = 0.8
+far = 260.0

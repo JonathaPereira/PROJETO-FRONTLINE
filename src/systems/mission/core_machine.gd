@@ -20,12 +20,20 @@ var shield_regen_rate: float = 22.0
 var max_hull: float = 400.0
 var hull: float = 400.0
 var core_state: int = CoreState.OPERATIONAL
+var operations_enabled: bool = true
 
 var _base_max_shield: float = 200.0
 var _base_shield_regen_rate: float = 22.0
 
+const FIELD_OVERCLOCK_DURATION: float = 22.0
+
+var field_overclock_left: float = 0.0
 var _time_since_last_hit: float = 999.0
+var _ring_speed: float = 1.0
 var _hit_pulse: float = 0.0
+var _energize_charge: float = 0.0
+var _ignition_surge: float = 0.0
+var _shield_pop_scale: float = 1.0
 var _last_emitted_shield: float = -1.0
 var _last_emitted_hull: float = -1.0
 var _last_emitted_state: int = -1
@@ -41,7 +49,6 @@ var _reactor_state_mats: Array[StandardMaterial3D] = []
 @onready var core_crystal: MeshInstance3D = $CoreCrystal
 @onready var ring_upper: MeshInstance3D = $RingUpper
 @onready var ring_lower: MeshInstance3D = $RingLower
-@onready var core_light: OmniLight3D = $CoreLight
 @onready var server_sync: MultiplayerSynchronizer = $ServerSync
 
 
@@ -110,6 +117,7 @@ func initialize_from_map_data(map_data: MapData) -> void:
 	max_hull = map_data.core_max_hull
 	hull = max_hull
 	core_state = CoreState.OPERATIONAL
+	field_overclock_left = 0.0
 	_time_since_last_hit = 999.0
 	_hit_pulse = 0.0
 	_destroyed_emitted = false
@@ -129,32 +137,64 @@ func refresh_team_modifiers(roguelike: RoguelikeManager) -> void:
 
 
 func _process(delta: float) -> void:
-	if NetworkManager.is_host() and core_state != CoreState.DESTROYED:
+	if operations_enabled and NetworkManager.is_host() and core_state != CoreState.DESTROYED:
 		_time_since_last_hit += delta
+		field_overclock_left = maxf(0.0, field_overclock_left - delta)
 		if _time_since_last_hit >= shield_regen_delay and shield < max_shield:
-			shield = minf(max_shield, shield + shield_regen_rate * delta)
+			var field_multiplier: float = 1.20 if field_overclock_left > 0.0 else 1.0
+			shield = minf(max_shield, shield + shield_regen_rate * delta * field_multiplier)
 		_recompute_state()
 
 	_hit_pulse = maxf(0.0, _hit_pulse - delta * 2.5)
-	if core_state != CoreState.DESTROYED:
+	_ignition_surge = maxf(0.0, _ignition_surge - delta * 0.72)
+	if _shield_pop_scale != 1.0:
+		_shield_pop_scale = lerpf(_shield_pop_scale, 1.0, 1.0 - exp(-delta * 6.5))
+		if absf(_shield_pop_scale - 1.0) < 0.005:
+			_shield_pop_scale = 1.0
+	var charge: float = clampf(shield / maxf(1.0, max_shield), 0.0, 1.0)
+	var urgency: float = 0.8 if core_state in [CoreState.UNDER_ATTACK, CoreState.CRITICAL] else 0.0
+	var target_spd: float = (0.45 + charge * 0.65 + urgency) if operations_enabled else (0.15 + _energize_charge * 6.5)
+	target_spd += _ignition_surge * 8.5
+	_ring_speed = lerpf(_ring_speed, target_spd, 1.0 - exp(-delta * 5.0))
+	var spin_active: bool = (operations_enabled or _energize_charge > 0.02 or _ignition_surge > 0.02) and core_state != CoreState.DESTROYED
+	if spin_active:
 		if ring_upper != null:
-			ring_upper.rotation.y += delta * 1.25
+			ring_upper.rotation.y += delta * 1.25 * maxf(1.0, _ring_speed)
 		if ring_lower != null:
-			ring_lower.rotation.y -= delta * 0.95
+			ring_lower.rotation.y -= delta * 0.95 * maxf(1.0, _ring_speed)
 		if core_crystal != null:
-			core_crystal.rotation.y += delta * 0.6
+			core_crystal.rotation.y += delta * 0.6 * maxf(1.0, _ring_speed)
 		if _reactor_ring_upper != null:
-			_reactor_ring_upper.rotation.y += delta * 1.15
+			_reactor_ring_upper.rotation.y += delta * 1.15 * _ring_speed
 		if _reactor_ring_lower != null:
-			_reactor_ring_lower.rotation.y -= delta * 0.85
+			_reactor_ring_lower.rotation.y -= delta * 0.85 * _ring_speed
 		if _reactor_energy_fil != null:
-			var pulse_s: float = 1.0 + 0.08 * sin(Time.get_ticks_msec() * 0.005)
-			_reactor_energy_fil.scale = Vector3(pulse_s, 1.0, pulse_s)
+			var pulse_amp: float = 0.08 + _energize_charge * 0.22 + _ignition_surge * 0.35
+			var pulse_s: float = 1.0 + pulse_amp * sin(Time.get_ticks_msec() * (0.005 + _energize_charge * 0.015))
+			_reactor_energy_fil.scale = Vector3(pulse_s, 1.0 + _ignition_surge * 0.35, pulse_s)
 
 	_sync_visuals_and_bus()
 
 
+func set_energize_charge(progress: float) -> void:
+	_energize_charge = clampf(progress, 0.0, 1.0)
+
+
+func play_ignition_sequence() -> void:
+	_energize_charge = 0.0
+	_ignition_surge = 1.0
+	_hit_pulse = 0.85
+	_shield_pop_scale = 0.12
+	if shield_dome != null:
+		shield_dome.scale = Vector3.ONE * 0.12
+		var tw := create_tween()
+		tw.tween_property(shield_dome, "scale", Vector3.ONE * 1.14, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(shield_dome, "scale", Vector3.ONE, 0.26).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
 func apply_damage(amount: float, _attacker_peer_id: int = 0, _source_type: StringName = &"enemy") -> void:
+	if not operations_enabled:
+		return
 	if not NetworkManager.is_host():
 		return
 	if core_state == CoreState.DESTROYED or amount <= 0.0:
@@ -190,7 +230,19 @@ func repair_hull(amount: float) -> float:
 	return repaired
 
 
+func apply_field_overcharge() -> void:
+	if not NetworkManager.is_host() or core_state == CoreState.DESTROYED:
+		return
+	shield = minf(max_shield, shield + max_shield * 0.40)
+	field_overclock_left = FIELD_OVERCLOCK_DURATION
+	repair_hull(max_hull * 0.15)
+	_recompute_state()
+	_sync_visuals_and_bus()
+
+
 func needs_repair() -> bool:
+	if not operations_enabled:
+		return false
 	return core_state != CoreState.DESTROYED and hull < max_hull
 
 
@@ -240,34 +292,36 @@ func _sync_visuals_and_bus() -> void:
 		CoreState.DESTROYED:
 			state_color = Color(0.2, 0.2, 0.2)
 
+	if not operations_enabled:
+		var standby_col := Color(0.19, 0.26, 0.28)
+		var charging_col := Color(0.28, 0.94, 1.0).lerp(Color(1.0, 0.84, 0.32), _energize_charge * 0.45)
+		state_color = standby_col.lerp(charging_col, _energize_charge)
+
 	if shield_dome != null:
-		shield_dome.visible = shield > 0.5 and core_state != CoreState.DESTROYED
+		shield_dome.visible = operations_enabled and shield > 0.5 and core_state != CoreState.DESTROYED
 		var smat := shield_dome.material_override as ShaderMaterial
 		if smat != null:
 			var shield_col: Color = Color(0.95, 0.65, 0.2, 0.95) if _hit_pulse > 0.1 else Color(0.18, 0.85, 1.0, 0.88)
-			smat.set_shader_parameter("shield_color", shield_col)
-			smat.set_shader_parameter("pulse_intensity", _hit_pulse)
+			smat.set_shader_parameter("shield_color", shield_col.lerp(state_color, 0.48))
+			smat.set_shader_parameter("shield_charge", clampf(shield / maxf(max_shield, 1.0), 0.0, 1.0))
+			smat.set_shader_parameter("pulse_intensity", maxf(_hit_pulse, _ignition_surge * 0.9))
 
 	if core_crystal != null:
 		var cmat := core_crystal.material_override as StandardMaterial3D
 		if cmat != null:
 			cmat.albedo_color = state_color
 			cmat.emission = state_color
-			cmat.emission_energy_multiplier = 0.2 if core_state == CoreState.DESTROYED else 1.8
+			var dormant_em: float = lerpf(0.04, 2.4, _energize_charge)
+			cmat.emission_energy_multiplier = dormant_em if (not operations_enabled or core_state == CoreState.DESTROYED) else (1.8 + _ignition_surge * 2.2)
 
 	for r_mat: StandardMaterial3D in _reactor_state_mats:
 		r_mat.albedo_color = Color(state_color.r, state_color.g, state_color.b, r_mat.albedo_color.a)
 		r_mat.emission = state_color
-		if core_state == CoreState.DESTROYED:
-			r_mat.emission_energy_multiplier = 0.15
+		if not operations_enabled or core_state == CoreState.DESTROYED:
+			r_mat.emission_energy_multiplier = lerpf(0.05, 2.2, _energize_charge)
 		else:
-			r_mat.emission_energy_multiplier = 1.85 + _hit_pulse * 0.75
+			r_mat.emission_energy_multiplier = 1.25 + 0.55 * shield / maxf(max_shield, 1.0) + _hit_pulse * 0.35 + _ignition_surge * 1.8
 
-	if core_light != null:
-		core_light.light_color = state_color
-		core_light.omni_range = 14.0
-		var base_e: float = 2.6 if core_state != CoreState.CRITICAL else 3.0
-		core_light.light_energy = 0.0 if core_state == CoreState.DESTROYED else base_e
 
 	if _critical_particles != null:
 		_critical_particles.emitting = (core_state == CoreState.CRITICAL or core_state == CoreState.DESTROYED)

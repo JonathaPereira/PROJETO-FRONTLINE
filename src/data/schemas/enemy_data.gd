@@ -9,6 +9,9 @@ enum EnemyCategory {
 	ARTILLERY,
 	SUPPORT,
 	BOSS,
+	SABOTEUR,
+	LEAPER,
+	SHIELDBEARER,
 }
 
 @export var id: StringName = &""

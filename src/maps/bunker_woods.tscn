@@ -1,0 +1,22 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/maps/bunker_woods.gd" id="1_woods"]
+
+[node name="BunkerWoods" type="Node3D"]
+script = ExtResource("1_woods")
+
+[node name="Terrain" type="Node3D" parent="."]
+
+[node name="Bunker_Tunnel" type="Node3D" parent="."]
+
+[node name="Bunker" type="Node3D" parent="Bunker_Tunnel"]
+
+[node name="Tunnel" type="Node3D" parent="Bunker_Tunnel"]
+
+[node name="RoofVisuals" type="Node3D" parent="Bunker_Tunnel"]
+
+[node name="Vegetation" type="Node3D" parent="."]
+
+[node name="Lighting" type="Node3D" parent="."]
+
+[node name="Spawns" type="Node3D" parent="."]

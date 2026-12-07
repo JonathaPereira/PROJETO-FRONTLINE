@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://src/systems/multiplayer/match_world.gd" id="1_mw"]
 [ext_resource type="PackedScene" path="res://src/maps/outpost_alpha.tscn" id="2_map"]
@@ -11,6 +11,8 @@
 [ext_resource type="Script" path="res://src/systems/mission/mission_manager.gd" id="9_mission"]
 [ext_resource type="PackedScene" path="res://src/systems/ui/hud_ui.tscn" id="10_hud"]
 [ext_resource type="Script" path="res://src/systems/roguelike/roguelike_manager.gd" id="11_rogue"]
+
+[ext_resource type="Script" path="res://src/systems/mission/field_objective_manager.gd" id="12_field"]
 
 [node name="MatchWorld" type="Node3D"]
 script = ExtResource("1_mw")
@@ -33,6 +35,8 @@ script = ExtResource("1_mw")
 
 [node name="LootContainer" type="Node3D" parent="."]
 
+[node name="PropsContainer" type="Node3D" parent="."]
+
 [node name="Spawners" type="Node" parent="."]
 
 [node name="PlayersSpawner" type="MultiplayerSpawner" parent="Spawners"]
@@ -40,7 +44,7 @@ _spawnable_scenes = PackedStringArray("res://src/systems/player/player_soldier.t
 spawn_path = NodePath("../../PlayersContainer")
 
 [node name="EnemiesSpawner" type="MultiplayerSpawner" parent="Spawners"]
-_spawnable_scenes = PackedStringArray("res://src/systems/enemies/enemy_horde.tscn", "res://src/systems/enemies/enemy_runner.tscn", "res://src/systems/enemies/enemy_brute.tscn", "res://src/systems/enemies/enemy_artillery.tscn", "res://src/systems/enemies/enemy_support.tscn", "res://src/systems/enemies/enemy_boss.tscn")
+_spawnable_scenes = PackedStringArray("res://src/systems/enemies/enemy_horde.tscn", "res://src/systems/enemies/enemy_runner.tscn", "res://src/systems/enemies/enemy_brute.tscn", "res://src/systems/enemies/enemy_artillery.tscn", "res://src/systems/enemies/enemy_support.tscn", "res://src/systems/enemies/enemy_boss.tscn", "res://src/systems/enemies/enemy_saboteur.tscn", "res://src/systems/enemies/enemy_leaper.tscn", "res://src/systems/enemies/enemy_shieldbearer.tscn")
 spawn_path = NodePath("../../EnemiesContainer")
 
 [node name="StructuresSpawner" type="MultiplayerSpawner" parent="Spawners"]
@@ -48,8 +52,12 @@ _spawnable_scenes = PackedStringArray("res://src/systems/turrets/auto_turret.tsc
 spawn_path = NodePath("../../StructuresContainer")
 
 [node name="LootSpawner" type="MultiplayerSpawner" parent="Spawners"]
-_spawnable_scenes = PackedStringArray("res://src/systems/loot/supply_crate.tscn", "res://src/systems/mission/story_relay.tscn")
+_spawnable_scenes = PackedStringArray("res://src/systems/loot/supply_crate.tscn", "res://src/systems/mission/story_relay.tscn", "res://src/systems/loot/laboratory_salvage.tscn")
 spawn_path = NodePath("../../LootContainer")
+
+[node name="PropsSpawner" type="MultiplayerSpawner" parent="Spawners"]
+_spawnable_scenes = PackedStringArray("res://src/systems/combat/explosive_barrel.tscn")
+spawn_path = NodePath("../../PropsContainer")
 
 [node name="MatchSystems" type="Node" parent="."]
 
@@ -73,6 +81,9 @@ script = ExtResource("9_mission")
 
 [node name="RoguelikeManager" type="Node" parent="MatchSystems"]
 script = ExtResource("11_rogue")
+
+[node name="FieldObjectiveManager" type="Node" parent="MatchSystems"]
+script = ExtResource("12_field")
 
 [node name="HUDRoot" type="CanvasLayer" parent="."]
 

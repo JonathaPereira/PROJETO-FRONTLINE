@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="CardData" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://src/data/schemas/stat_modifier_data.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("2_mod")
+target_domain = &"weapon"
+stat_key = &"mag_size_mult"
+operation = 1
+value = 0.35
+granted_tags = Array[StringName]([])
+required_tags = Array[StringName]([])
+
+[sub_resource type="Resource" id="Resource_mod2"]
+script = ExtResource("2_mod")
+target_domain = &"weapon"
+stat_key = &"reload_speed_mult"
+operation = 1
+value = 0.22
+granted_tags = Array[StringName]([])
+required_tags = Array[StringName]([])
+
+[resource]
+script = ExtResource("1_card")
+id = &"card_sniper_match_mag"
+display_name = "Pente Balístico Match"
+description = "Exclusiva da Sniper: +35% de capacidade no carregador e +22% de velocidade de recarga do ferrolho."
+category = 0
+rarity = 1
+weapon_filter = 3
+synergy_tags = Array[StringName]([&"weapon_sniper"])
+required_tags = Array[StringName]([])
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1"), SubResource("Resource_mod2")])
+max_stacks = 2
+drop_weight = 0.9

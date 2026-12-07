@@ -3,7 +3,10 @@ extends CharacterBody3D
 ## Classe base modular para inimigos (Etapa 4.5 — hit flash, locomoção procedural e WorldHPBar).
 
 const MASK_LOS: int = 1 | 2 # world_static + cover
+const HITBOX_LAYER: int = 1 << 8
 const TARGET_EVAL_INTERVAL: float = 0.35
+const FPS_MELEE_KEEP_DISTANCE: float = 1.65
+const FPS_MELEE_MIN_SEPARATION: float = 1.35
 
 @export var enemy_data: EnemyData = null
 @export var uses_ranged_attack: bool = false
@@ -12,12 +15,26 @@ var max_health: float = 65.0
 var health: float = 65.0
 var wave_hp_scale: float = 1.0
 var wave_damage_scale: float = 1.0
+var optional_field_unit: bool = false
 var facing_yaw: float = 0.0
 var is_slowed: bool = false
 var is_burning: bool = false
 var is_shocked: bool = false
 
+var _shot_hitbox: Area3D
+var _weakpoint: CollisionShape3D
+var _weakpoint_glow: MeshInstance3D
+var _hitbox_body_center: Vector3 = Vector3(0.0, 0.68, 0.0)
+var _critical_multiplier: float = 1.65
+var _stagger_left: float = 0.0
+var _stagger_cooldown: float = 0.0
+var _stagger_pose_left: float = 0.0
+var _windup_left: float = 0.0
+var _windup_target: Node3D
+var _attack_aim_point: Vector3
+
 var _slow_multiplier: float = 1.0
+var cryo_brittle_left: float = 0.0
 var _slow_timer: float = 0.0
 var _burn_timer: float = 0.0
 var _burn_dps: float = 0.0
@@ -26,6 +43,8 @@ var _burn_attacker_id: int = 0
 var _shock_timer: float = 0.0
 var _shock_attacker_id: int = 0
 var _thermal_cooldown: float = 0.0
+var _reaction_cooldown: float = 0.0
+var last_elemental_reaction: StringName = &""
 var _current_target: Node3D = null
 var _eval_timer: float = 0.0
 var _attack_cooldown_left: float = 0.0
@@ -33,6 +52,10 @@ var _last_attacker_peer_id: int = 0
 var _last_attacker_time: float = -999.0
 var _damage_contributors: Dictionary = {} # peer_id -> float
 var _is_dead: bool = false
+var _approach_waypoint: Vector3 = Vector3.INF
+var _approach_goal: Node3D
+var _approach_best_distance: float = INF
+var _approach_time_without_progress: float = 0.0
 var _grid_path: PackedVector3Array = PackedVector3Array()
 var _grid_path_index: int = 0
 
@@ -43,6 +66,8 @@ var _prev_health_visual: float = -1.0
 var _hit_flash_timer: float = 0.0
 var _walk_phase: float = 0.0
 var _prev_visual_pos: Vector3 = Vector3.ZERO
+var _audio_move_distance: float = 0.0
+var _uses_movement_audio: bool = false
 var _smoothed_move_speed: float = 0.0
 var _disp_accum: Vector2 = Vector2.ZERO
 var _disp_time: float = 0.0
@@ -60,6 +85,8 @@ var _burn_particles: CPUParticles3D = null
 var _shock_rig: Node3D = null
 var _shock_arcs: Array[MeshInstance3D] = []
 var _shock_sparks: CPUParticles3D = null
+var _emerge_timer: float = 0.0
+const EMERGE_DURATION: float = 0.28
 
 @onready var nav_agent: NavigationAgent3D = get_node_or_null("NavigationAgent3D")
 @onready var visual_root: Node3D = get_node_or_null("VisualRoot")
@@ -92,6 +119,7 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	_uses_movement_audio = not AudioManager._is_headless()
 	floor_max_angle = deg_to_rad(52.0)
 	floor_snap_length = 0.50
 	safe_margin = 0.015
@@ -109,16 +137,160 @@ func _ready() -> void:
 
 	_eval_timer = randf_range(0.0, TARGET_EVAL_INTERVAL)
 	_on_enemy_ready()
+	_setup_shot_hitbox()
 	if enemy_data != null and visual_root != null and not DisplayServer.get_name().to_lower().contains("headless"):
 		_attach_realistic_enemy_model()
 
 	if not DisplayServer.get_name().to_lower().contains("headless"):
+		_emerge_timer = EMERGE_DURATION
 		_hp_bar = WorldHPBar.new()
 		_hp_bar.position = Vector3(0.0, _get_hp_bar_height(), 0.0)
 		add_child(_hp_bar)
 		_hp_bar.setup(1.35, Color(0.95, 0.25, 0.25))
 
 	_update_visuals(0.0)
+
+
+func _setup_shot_hitbox() -> void:
+	# Separate the locomotion collider (with its navigation clearances) from shot detection.
+	var eid: StringName = enemy_data.id if enemy_data != null else &"enemy_horde"
+	_shot_hitbox = Area3D.new()
+	_shot_hitbox.name = "ShotHitbox"
+	_shot_hitbox.collision_layer = HITBOX_LAYER
+	_shot_hitbox.collision_mask = 0
+	_shot_hitbox.monitoring = false
+	_shot_hitbox.monitorable = false
+	add_child(_shot_hitbox)
+	match eid:
+		&"enemy_saboteur":
+			_critical_multiplier = 1.60
+			_hitbox_body_center = Vector3(0.0, 0.78, 0.06)
+			_add_hit_volume(_hitbox_body_center, Vector3(1.18, 0.59, 1.60))
+			for side: float in [-1.0, 1.0]:
+				_add_hit_volume(Vector3(side * 0.77, 0.66, 0.27), Vector3(0.51, 0.31, 1.08))
+			_weakpoint = _add_hit_volume(Vector3(0.0, 1.22, -0.21), Vector3(0.38, 0.34, 0.40))
+		&"enemy_leaper":
+			_critical_multiplier = 1.65
+			_hitbox_body_center = Vector3(0.0, 0.79, 0.05)
+			_add_hit_volume(_hitbox_body_center, Vector3(1.08, 0.62, 1.69))
+			for side: float in [-1.0, 1.0]:
+				_add_hit_volume(Vector3(side * 0.79, 0.65, 0.06), Vector3(0.56, 0.27, 1.16))
+			_weakpoint = _add_hit_volume(Vector3(0.0, 1.07, 0.70), Vector3(0.41, 0.29, 0.41))
+		&"enemy_shieldbearer":
+			_critical_multiplier = 1.85
+			_hitbox_body_center = Vector3(0.0, 1.00, 0.04)
+			_add_hit_volume(_hitbox_body_center, Vector3(1.47, 0.84, 1.93))
+			for side: float in [-1.0, 1.0]:
+				_add_hit_volume(Vector3(side * 1.17, 0.87, 0.13), Vector3(0.64, 0.31, 1.30))
+			_add_hit_volume(Vector3(0.0, 1.04, 1.25), Vector3(1.94, 1.12, 0.22))
+			_weakpoint = _add_hit_volume(Vector3(0.0, 1.74, 1.17), Vector3(0.58, 0.26, 0.39))
+		&"enemy_boss":
+			_critical_multiplier = 1.40
+			_hitbox_body_center = Vector3(0.0, 2.85, -0.25)
+			_add_hit_volume(_hitbox_body_center, Vector3(2.2, 2.75, 1.38))
+			for side: float in [-1.0, 1.0]:
+				_add_hit_volume(Vector3(side * 0.77, 1.0, 0.10), Vector3(0.70, 2.0, 1.35))
+				_add_hit_volume(Vector3(side * 1.16, 3.33, -0.31), Vector3(0.97, 0.88, 0.93))
+			_weakpoint = _add_hit_volume(Vector3(0.0, 4.58, -0.56), Vector3(0.59, 0.85, 0.69))
+		&"enemy_artillery":
+			_critical_multiplier = 1.50
+			_hitbox_body_center = Vector3(0.0, 0.77, -0.02)
+			_add_hit_volume(_hitbox_body_center, Vector3(0.70, 0.31, 0.26))
+			_add_hit_volume(Vector3(0.0, 0.99, 0.15), Vector3(0.18, 0.18, 0.44))
+			_weakpoint = _add_hit_volume(Vector3(0.0, 0.96, -0.105), Vector3(0.28, 0.20, 0.22))
+		&"enemy_support":
+			_critical_multiplier = 1.50
+			_hitbox_body_center = Vector3(0.0, 2.10, 0.02)
+			_add_hit_volume(_hitbox_body_center, Vector3(0.73, 0.87, 0.76))
+			for side: float in [-1.0, 1.0]:
+				_add_hit_volume(Vector3(side * 0.76, 1.82, 0.15), Vector3(0.59, 0.51, 0.63))
+			_weakpoint = _add_hit_volume(Vector3(0.0, 2.47, -0.09), Vector3(0.37, 0.34, 0.42))
+		_:
+			var model_scale: float = 1.0
+			if eid == &"enemy_runner":
+				model_scale = 1.32 / 1.05
+			elif eid == &"enemy_brute":
+				model_scale = 1.92 / 1.05
+				_critical_multiplier = 1.50
+			_hitbox_body_center = Vector3(0.0, 0.67, 0.04) * model_scale
+			_add_hit_volume(_hitbox_body_center, Vector3(1.13, 0.58, 1.48) * model_scale)
+			for side: float in [-1.0, 1.0]:
+				_add_hit_volume(Vector3(side * 0.80, 0.61, 0.06) * model_scale, Vector3(0.52, 0.26, 1.07) * model_scale)
+			var weak_center := Vector3(0.0, 0.88, 0.58) if eid != &"enemy_brute" else Vector3(0.0, 0.94, -0.29)
+			_weakpoint = _add_hit_volume(weak_center * model_scale, Vector3(0.38, 0.30, 0.58) * model_scale)
+
+	if _uses_movement_audio and eid not in [&"enemy_saboteur", &"enemy_leaper", &"enemy_shieldbearer"]:
+		_build_weakpoint_glow()
+
+
+func _update_movement_audio(distance: float) -> void:
+	if health <= 0.0 or enemy_data == null or distance <= 0.001:
+		return
+	if distance > 1.8:
+		_audio_move_distance = 0.0
+		return
+	_audio_move_distance += distance
+	var stride: float = AudioManager.ENEMY_MOVE_SPACING.get(enemy_data.id, 1.4)
+	if _audio_move_distance >= stride:
+		_audio_move_distance -= stride
+		var source: Vector3 = get_shot_body_center() if self is EnemySupport else global_position + Vector3.UP * 0.35
+		AudioManager.play_enemy_cue(enemy_data.id, &"move", source)
+
+
+func _build_weakpoint_glow() -> void:
+	var area_size: Vector3 = (_weakpoint.shape as BoxShape3D).size
+	var lens := SphereMesh.new()
+	lens.radius = area_size.x * 0.31
+	lens.height = lens.radius * 2.0
+	lens.radial_segments = 18
+	lens.rings = 10
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.46, 0.16, 0.035)
+	material.emission_enabled = true
+	material.emission = Color(0.96, 0.39, 0.09)
+	material.emission_energy_multiplier = 0.76
+	_weakpoint_glow = MeshInstance3D.new()
+	_weakpoint_glow.mesh = lens
+	_weakpoint_glow.material_override = material
+	_weakpoint_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shot_hitbox.add_child(_weakpoint_glow)
+	_weakpoint_glow.position = _weakpoint.position
+
+
+func _add_hit_volume(center: Vector3, size: Vector3) -> CollisionShape3D:
+	var volume := BoxShape3D.new()
+	volume.size = size
+	var collider := CollisionShape3D.new()
+	collider.shape = volume
+	collider.position = center
+	_shot_hitbox.add_child(collider)
+	return collider
+
+
+func get_shot_body_center() -> Vector3:
+	return global_position + _hitbox_body_center.rotated(Vector3.UP, facing_yaw)
+
+
+func get_weakpoint_position() -> Vector3:
+	return global_position + _weakpoint.position.rotated(Vector3.UP, facing_yaw) if _weakpoint != null else global_position
+
+
+func critical_damage_factor() -> float:
+	return _critical_multiplier
+
+
+func projectile_damage_factor(_incoming_direction: Vector3, _critical: bool) -> float:
+	return 1.0
+
+
+func is_weakpoint_open() -> bool:
+	return true
+
+
+func is_weakpoint_shape(shape_index: int) -> bool:
+	if _weakpoint == null or shape_index < 0 or not is_weakpoint_open():
+		return false
+	return _shot_hitbox.shape_owner_get_owner(_shot_hitbox.shape_find_owner(shape_index)) == _weakpoint
 
 
 func _get_hp_bar_height() -> float:
@@ -146,7 +318,7 @@ func _attach_realistic_enemy_model() -> void:
 	var inbox_enemy: String = InboxAssetLoader.find_model_override(&"enemies", [String(eid), String(eid).replace("enemy_", "")], false)
 	var using_inbox_enemy: bool = not inbox_enemy.is_empty()
 	var default_glb: String = "res://assets/models/enemies/%s.glb" % str(eid)
-	if eid == &"enemy_horde" or eid == &"enemy_brute":
+	if eid in [&"enemy_horde", &"enemy_brute", &"enemy_saboteur", &"enemy_leaper", &"enemy_shieldbearer"]:
 		default_glb = "res://assets/models/enemies/enemy_runner.glb"
 	var glb_path: String = inbox_enemy if using_inbox_enemy else default_glb
 	var target_dim := Vector3(1.80, 1.70, 1.80)
@@ -171,6 +343,15 @@ func _attach_realistic_enemy_model() -> void:
 		target_dim = Vector3(3.30, 1.92, 3.30)
 		class_accent = Color(0.82, 0.34, 0.14)
 		ring_radius = 1.38
+	elif eid == &"enemy_saboteur":
+		target_dim = Vector3(2.39, 1.26, 2.45)
+		class_accent = Color(0.52, 0.29, 0.67)
+	elif eid == &"enemy_leaper":
+		target_dim = Vector3(2.48, 1.36, 2.57)
+		class_accent = Color(0.78, 0.15, 0.08)
+	elif eid == &"enemy_shieldbearer":
+		target_dim = Vector3(3.31, 1.95, 3.26)
+		class_accent = Color(0.36, 0.52, 0.59)
 	elif eid == &"enemy_support":
 		target_dim = Vector3(2.00, 1.65, 2.00)
 		y_bottom = 0.85
@@ -186,9 +367,13 @@ func _attach_realistic_enemy_model() -> void:
 		return
 	_has_external_model = true
 	_ext_model_holder = holder
+	# The imported gun animation brings the mechanism back from its bind-pose origin.
+	if eid == &"enemy_artillery" and not using_inbox_enemy:
+		holder.position.z = 1.02
 	if not using_inbox_enemy:
 		IndustrialRigBuilder.polish_enemy_pbr(holder, eid, class_accent, emit_pow)
 	_collect_ext_materials(holder)
+	TacticalEnemyRig.mount(visual_root, eid)
 	_create_status_vfx_rigs()
 	_ext_anim_player = AssetSwapHelper.find_animation_player(holder)
 	AssetSwapHelper.play_best_animation(_ext_anim_player, ["Idle", "Spider_Idle"], true)
@@ -223,7 +408,14 @@ func _physics_process(delta: float) -> void:
 
 	_attack_cooldown_left = maxf(0.0, _attack_cooldown_left - delta)
 	_thermal_cooldown = maxf(0.0, _thermal_cooldown - delta)
+	_reaction_cooldown = maxf(0.0, _reaction_cooldown - delta)
+	_stagger_left = maxf(0.0, _stagger_left - delta)
+	_stagger_cooldown = maxf(0.0, _stagger_cooldown - delta)
+	_tick_attack_windup(delta)
+	if _shot_hitbox != null:
+		_shot_hitbox.rotation.y = facing_yaw
 
+	cryo_brittle_left = maxf(0.0, cryo_brittle_left - delta)
 	if _slow_timer > 0.0:
 		_slow_timer -= delta
 		if _slow_timer <= 0.0:
@@ -249,20 +441,40 @@ func _physics_process(delta: float) -> void:
 	_eval_timer -= delta
 	if _eval_timer <= 0.0 or not is_instance_valid(_current_target) or not _is_target_valid(_current_target):
 		_eval_timer = TARGET_EVAL_INTERVAL
+		var previous: Node3D = _current_target
 		_current_target = _select_best_target()
+		if _current_target != previous:
+			_approach_goal = null
+			_approach_waypoint = Vector3.INF
 		_update_navigation_target()
 
-	if not is_instance_valid(_current_target):
+	if _tick_special_motion(delta) or not is_instance_valid(_current_target):
 		return
 
 	var target_pos: Vector3 = _current_target.global_position
 	var stop_range: float = _get_effective_attack_range(_current_target)
 	var dist_to_target: float = Vector2(global_position.x - target_pos.x, global_position.z - target_pos.z).length()
-	var can_attack_now: bool = dist_to_target <= stop_range
+	var can_attack_now: bool = dist_to_target <= stop_range and _allows_attack(dist_to_target)
 	if uses_ranged_attack and can_attack_now:
 		can_attack_now = _has_line_of_sight(_current_target)
 	elif not uses_ranged_attack and can_attack_now:
 		can_attack_now = absf(global_position.y - target_pos.y) <= 2.0
+
+	if not uses_ranged_attack and _current_target is PlayerSoldier and dist_to_target < FPS_MELEE_MIN_SEPARATION and dist_to_target > 0.05:
+		var push_away := Vector3(global_position.x - target_pos.x, 0.0, global_position.z - target_pos.z).normalized()
+		velocity.x = push_away.x * 3.8
+		velocity.z = push_away.z * 3.8
+		velocity.y = -0.5 if is_on_floor() else maxf(velocity.y - 28.0 * delta, -24.0)
+		move_and_slide()
+		if global_position.y < 0.0:
+			global_position.y = 0.0
+		var face_p: Vector3 = target_pos - global_position
+		face_p.y = 0.0
+		if face_p.length_squared() > 0.01:
+			facing_yaw = atan2(face_p.x, face_p.z)
+		if _attack_cooldown_left <= 0.0 and can_attack_now:
+			_begin_attack(_current_target)
+		return
 
 	if can_attack_now:
 		velocity.x = 0.0
@@ -279,9 +491,10 @@ func _physics_process(delta: float) -> void:
 		if look_dir.length_squared() > 0.01:
 			facing_yaw = atan2(look_dir.x, look_dir.z)
 		if _attack_cooldown_left <= 0.0:
-			_perform_attack(_current_target)
+			_begin_attack(_current_target)
 		return
 
+	_update_approach_progress(delta)
 	var next_point: Vector3 = _get_next_move_point(target_pos)
 	var move_dir: Vector3 = next_point - global_position
 	move_dir.y = 0.0
@@ -295,7 +508,7 @@ func _physics_process(delta: float) -> void:
 		var slow_factor: float = _slow_multiplier if is_slowed else 1.0
 		if is_shocked:
 			slow_factor *= 0.80
-		var spd: float = base_speed * map_mult * slow_factor
+		var spd: float = base_speed * map_mult * slow_factor * (0.42 if _stagger_left > 0.0 else 1.0)
 		velocity.x = move_dir.x * spd
 		velocity.z = move_dir.z * spd
 		facing_yaw = atan2(move_dir.x, move_dir.z)
@@ -312,9 +525,15 @@ func _physics_process(delta: float) -> void:
 		global_position.y = 0.0
 
 
-func apply_slow(speed_multiplier: float, duration: float) -> void:
+func _tick_special_motion(_delta: float) -> bool:
+	return false
+
+
+func apply_slow(speed_multiplier: float, duration: float, cryogenic: bool = false, attacker_peer_id: int = 0) -> void:
 	if not NetworkManager.is_host() or _is_dead:
 		return
+	if cryogenic:
+		cryo_brittle_left = maxf(cryo_brittle_left, duration)
 	var min_mult: float = 0.25
 	if enemy_data != null:
 		if enemy_data.id == &"enemy_boss":
@@ -324,6 +543,8 @@ func apply_slow(speed_multiplier: float, duration: float) -> void:
 	_slow_multiplier = clampf(speed_multiplier, min_mult, 1.0)
 	_slow_timer = maxf(_slow_timer, duration)
 	is_slowed = true
+	if cryogenic:
+		_try_trigger_elemental_reaction(3, attacker_peer_id)
 
 
 func apply_burn(dps: float, duration: float, attacker_peer_id: int = 0) -> void:
@@ -334,6 +555,7 @@ func apply_burn(dps: float, duration: float, attacker_peer_id: int = 0) -> void:
 	if attacker_peer_id > 0:
 		_burn_attacker_id = attacker_peer_id
 	is_burning = true
+	_try_trigger_elemental_reaction(1, attacker_peer_id)
 
 
 func apply_shock(duration: float, attacker_peer_id: int = 0) -> void:
@@ -343,15 +565,109 @@ func apply_shock(duration: float, attacker_peer_id: int = 0) -> void:
 	if attacker_peer_id > 0:
 		_shock_attacker_id = attacker_peer_id
 	is_shocked = true
+	_try_trigger_elemental_reaction(2, attacker_peer_id)
 
 
-func apply_damage(amount: float, attacker_peer_id: int = 0, source_type: StringName = &"weapon") -> void:
+func _try_trigger_elemental_reaction(incoming_elem: int, attacker_peer_id: int) -> StringName:
+	if not NetworkManager.is_host() or _is_dead or _reaction_cooldown > 0.0:
+		return &""
+	var reaction: StringName = &""
+	if (incoming_elem == 1 and is_slowed) or (incoming_elem == 3 and is_burning):
+		reaction = ElementalReactionVFX.REACTION_THERMAL_SHOCK
+	elif (incoming_elem == 1 and is_shocked) or (incoming_elem == 2 and is_burning):
+		reaction = ElementalReactionVFX.REACTION_OVERLOAD
+	elif (incoming_elem == 2 and is_slowed) or (incoming_elem == 3 and is_shocked):
+		reaction = ElementalReactionVFX.REACTION_VOLTAIC_SHATTER
+	if reaction.is_empty():
+		return &""
+
+	_reaction_cooldown = 1.15
+	last_elemental_reaction = reaction
+	var peer: int = attacker_peer_id if attacker_peer_id > 0 else (_last_attacker_peer_id if _last_attacker_peer_id > 0 else 1)
+	var origin: Vector3 = global_position
+	var mw := get_tree().get_first_node_in_group(&"match_world")
+	var chain_pts := PackedVector3Array()
+
+	match reaction:
+		ElementalReactionVFX.REACTION_THERMAL_SHOCK:
+			if mw != null and mw.has_method("spawn_floating_text_server"):
+				mw.call("spawn_floating_text_server", origin + Vector3.UP * 2.1, "CHOQUE TÉRMICO!", Color(1.0, 0.56, 0.22))
+			for node: Node in get_tree().get_nodes_in_group(&"enemies").duplicate():
+				var e := node as EnemyBase
+				if e == null or not is_instance_valid(e) or e._is_dead:
+					continue
+				if Vector2(e.global_position.x - origin.x, e.global_position.z - origin.z).length() <= 4.8:
+					e.apply_damage(68.0, peer, &"weapon", false, false)
+		ElementalReactionVFX.REACTION_OVERLOAD:
+			if mw != null and mw.has_method("spawn_floating_text_server"):
+				mw.call("spawn_floating_text_server", origin + Vector3.UP * 2.1, "SOBRECARGA!", Color(1.0, 0.36, 0.14))
+			for node: Node in get_tree().get_nodes_in_group(&"enemies").duplicate():
+				var e := node as EnemyBase
+				if e == null or not is_instance_valid(e) or e._is_dead:
+					continue
+				var diff := Vector3(e.global_position.x - origin.x, 0.0, e.global_position.z - origin.z)
+				var dist: float = diff.length()
+				if dist <= 5.2:
+					if dist > 0.05 and not (e is EnemyBoss):
+						e.global_position += (diff / dist) * clampf(1.8 - dist * 0.25, 0.35, 1.65)
+					e.apply_damage(60.0, peer, &"weapon", false, false)
+		ElementalReactionVFX.REACTION_VOLTAIC_SHATTER:
+			if mw != null and mw.has_method("spawn_floating_text_server"):
+				mw.call("spawn_floating_text_server", origin + Vector3.UP * 2.1, "ESTILHAÇO VOLTAICO!", Color(0.36, 0.94, 1.0))
+			var candidates: Array[Dictionary] = []
+			for node: Node in get_tree().get_nodes_in_group(&"enemies").duplicate():
+				var e := node as EnemyBase
+				if e == null or not is_instance_valid(e) or e._is_dead or e == self:
+					continue
+				var d: float = Vector2(e.global_position.x - origin.x, e.global_position.z - origin.z).length()
+				if d <= 7.5:
+					candidates.append({"enemy": e, "dist": d})
+			candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist"]) < float(b["dist"]))
+			var max_chains: int = mini(3, candidates.size())
+			for idx: int in range(max_chains):
+				var target_e := candidates[idx]["enemy"] as EnemyBase
+				if target_e != null and is_instance_valid(target_e) and not target_e._is_dead:
+					chain_pts.append(target_e.global_position)
+					target_e._shock_timer = maxf(target_e._shock_timer, 2.5)
+					target_e.is_shocked = true
+					target_e.apply_damage(52.0, peer, &"weapon", false, false)
+			apply_damage(38.0, peer, &"weapon", false, false)
+
+	if is_inside_tree():
+		_spawn_reaction_vfx_rpc.rpc(reaction, origin, chain_pts)
+	return reaction
+
+
+@rpc("authority", "call_local", "unreliable")
+func _spawn_reaction_vfx_rpc(p_reaction_id: StringName, origin: Vector3, chain_targets: PackedVector3Array) -> void:
+	if DisplayServer.get_name().to_lower().contains("headless"):
+		return
+	var mw := get_tree().get_first_node_in_group(&"match_world")
+	var parent_fx: Node = mw.effects_container if (mw != null and mw.get("effects_container") != null) else get_parent()
+	if parent_fx == null:
+		return
+	var vfx := ElementalReactionVFX.new()
+	parent_fx.add_child(vfx)
+	vfx.setup(origin, p_reaction_id, 4.8, chain_targets)
+	AudioManager.play_explosion_at(origin, 3.2)
+
+
+func apply_damage(amount: float, attacker_peer_id: int = 0, source_type: StringName = &"weapon", is_critical: bool = false, direct_impact: bool = false) -> void:
 	if not NetworkManager.is_host() or _is_dead or amount <= 0.0:
 		return
 
 	var final_amount: float = amount * (1.15 if is_shocked else 1.0)
+	if is_critical:
+		var crit_bonus: float = 1.0
+		if attacker_peer_id > 0:
+			var mw_crit := get_tree().get_first_node_in_group(&"match_world")
+			if mw_crit != null and mw_crit.roguelike_manager != null:
+				crit_bonus = mw_crit.roguelike_manager.get_player_stat(attacker_peer_id, &"weapon", &"crit_mult", 1.0)
+		final_amount *= critical_damage_factor() * crit_bonus
 	var dealt: float = minf(health, final_amount)
 	health = maxf(0.0, health - dealt)
+	if direct_impact and health > 0.0:
+		_try_stagger()
 
 	if attacker_peer_id > 0:
 		_damage_contributors[attacker_peer_id] = float(_damage_contributors.get(attacker_peer_id, 0.0)) + dealt
@@ -360,7 +676,10 @@ func apply_damage(amount: float, attacker_peer_id: int = 0, source_type: StringN
 
 	var match_world := get_tree().get_first_node_in_group(&"match_world")
 	if match_world != null and match_world.has_method("on_damage_dealt"):
-		match_world.call("on_damage_dealt", attacker_peer_id, dealt, source_type)
+		match_world.call("on_damage_dealt", attacker_peer_id, dealt, source_type, is_critical)
+		if is_critical:
+			match_world.call("spawn_floating_text_server", get_weakpoint_position() + Vector3.UP * 0.20,
+				"CR\u00cdTICO!", Color(1.0, 0.73, 0.19))
 
 	# Sinergia Lendária: Choque Térmico (alvo congelado ou incendiado recebe explosão térmica)
 	if (
@@ -384,8 +703,37 @@ func apply_damage(amount: float, attacker_peer_id: int = 0, source_type: StringN
 			if source_type == &"weapon" and attacker_peer_id > 0 and match_world.has_method("try_trigger_volatile_kill"):
 				match_world.call("try_trigger_volatile_kill", global_position, attacker_peer_id)
 			if match_world.has_method("on_enemy_killed"):
-				match_world.call("on_enemy_killed", self, attacker_peer_id, _damage_contributors, source_type)
+				match_world.call("on_enemy_killed", self, attacker_peer_id, _damage_contributors, source_type, is_critical)
 		queue_free()
+
+
+func _try_stagger() -> void:
+	if _stagger_cooldown > 0.0 or self is EnemyBrute or self is EnemyBoss or self is EnemyShieldbearer:
+		return
+	_stagger_left = 0.11
+	_stagger_cooldown = 0.54
+	if is_inside_tree() and NetworkManager.is_network_session_active:
+		_stagger_pose_rpc.rpc()
+	else:
+		_stagger_pose_rpc()
+
+
+@rpc("authority", "call_local", "unreliable")
+func _stagger_pose_rpc() -> void:
+	_stagger_pose_left = 0.11
+
+
+func rally_toward_core(core: CoreMachine) -> void:
+	if not NetworkManager.is_host() or _is_dead or optional_field_unit or not is_instance_valid(core):
+		return
+	if is_instance_valid(_current_target) and _current_target is PlayerSoldier:
+		if _is_target_valid(_current_target) and global_position.distance_squared_to(_current_target.global_position) < 10.0 * 10.0:
+			return
+	_current_target = core
+	_approach_goal = core
+	_approach_waypoint = Vector3.INF
+	_eval_timer = 3.8
+	_update_navigation_target()
 
 
 func _select_best_target() -> Node3D:
@@ -394,7 +742,7 @@ func _select_best_target() -> Node3D:
 
 	var match_world := get_tree().get_first_node_in_group(&"match_world")
 	var core_node := match_world.get_node_or_null("CoreMachine") as CoreMachine if match_world != null else null
-	if core_node != null and core_node.core_state != CoreMachine.CoreState.DESTROYED:
+	if core_node != null and core_node.operations_enabled and core_node.core_state != CoreMachine.CoreState.DESTROYED:
 		var base_core: float = enemy_data.priority_core if enemy_data != null else 1.0
 		var core_score: float = _score_candidate(core_node, base_core, false)
 		if core_score > best_score:
@@ -453,7 +801,7 @@ func _has_line_of_sight(target: Node3D) -> bool:
 
 func _is_target_valid(target: Node3D) -> bool:
 	if target is CoreMachine:
-		return (target as CoreMachine).core_state != CoreMachine.CoreState.DESTROYED
+		return target.operations_enabled and target.core_state != CoreMachine.CoreState.DESTROYED
 	if target is PlayerSoldier:
 		return (target as PlayerSoldier).life_state == PlayerSoldier.LifeState.ALIVE
 	if target is DefenseStructure:
@@ -469,6 +817,8 @@ func _get_effective_attack_range(target: Node3D) -> float:
 		return base_range + 2.2
 	if target is DefenseStructure:
 		return base_range + 1.2
+	if target is PlayerSoldier:
+		return maxf(base_range, FPS_MELEE_KEEP_DISTANCE)
 	return base_range
 
 
@@ -481,6 +831,52 @@ func apply_wave_scaling(hp_mult: float, dmg_mult: float) -> void:
 		_prev_health_visual = health
 
 
+func _begin_attack(target: Node3D) -> void:
+	if _windup_left > 0.0 or _stagger_left > 0.0:
+		return
+	_windup_target = target
+	_windup_left = _get_attack_windup(target)
+	_attack_aim_point = target.global_position + Vector3.UP * 0.85
+	var center: Vector3 = target.global_position if uses_ranged_attack else global_position
+	var ground := PhysicsRayQueryParameters3D.create(center + Vector3.UP * 0.35, center + Vector3.DOWN * 4.0, MASK_LOS)
+	var surface: Dictionary = get_world_3d().direct_space_state.intersect_ray(ground)
+	var radius: float = 0.93 if uses_ranged_attack else _get_effective_attack_range(target)
+	_warn_attack(surface.get("position", center), radius, _windup_left, _get_attack_warning_color(target))
+
+
+func _get_attack_windup(_target: Node3D) -> float:
+	return 0.62 if uses_ranged_attack else 0.34
+
+
+func _get_attack_warning_color(_target: Node3D) -> Color:
+	return Color(1.0, 0.56, 0.22) if uses_ranged_attack else Color(1.0, 0.26, 0.17)
+
+
+func _warn_attack(center: Vector3, radius: float, duration: float, tint: Color) -> void:
+	var world := get_tree().get_first_node_in_group(&"match_world") as MatchWorld
+	if world != null:
+		var eid: StringName = enemy_data.id if enemy_data != null else &""
+		world._spawn_telegraph_vfx_rpc.rpc(center, radius, duration, tint, eid, get_shot_body_center())
+
+
+func _tick_attack_windup(delta: float) -> void:
+	if _windup_left <= 0.0:
+		return
+	_windup_left -= delta
+	if _windup_left > 0.0:
+		return
+	var target: Node3D = _windup_target
+	_windup_target = null
+	_attack_cooldown_left = 0.28
+	if not is_instance_valid(target) or not _is_target_valid(target):
+		return
+	if not uses_ranged_attack:
+		var offset: Vector3 = target.global_position - global_position
+		if Vector2(offset.x, offset.z).length() > _get_effective_attack_range(target) or absf(offset.y) > 2.0:
+			return
+	_perform_attack(target)
+
+
 func _perform_attack(target: Node3D) -> void:
 	var dmg: float = (enemy_data.attack_damage if enemy_data != null else 12.0) * wave_damage_scale
 	if target is CoreMachine or target is DefenseStructure:
@@ -489,7 +885,7 @@ func _perform_attack(target: Node3D) -> void:
 
 	if uses_ranged_attack:
 		var origin: Vector3 = global_position + Vector3(0.0, 1.05, 0.0)
-		var dir: Vector3 = (target.global_position + Vector3(0.0, 0.85, 0.0) - origin).normalized()
+		var dir: Vector3 = (_attack_aim_point - origin).normalized()
 		origin += dir * 0.9
 		var match_world := get_tree().get_first_node_in_group(&"match_world")
 		if match_world != null and match_world.has_method("spawn_projectile_server"):
@@ -508,27 +904,106 @@ func _perform_attack(target: Node3D) -> void:
 				&"enemy_plasma"
 			)
 	elif target.has_method("apply_damage"):
-		target.call("apply_damage", dmg, 0, &"enemy")
+		if target is PlayerSoldier:
+			(target as PlayerSoldier).apply_damage(dmg, 0, &"enemy", global_position)
+		else:
+			target.call("apply_damage", dmg, 0, &"enemy")
 
 	_trigger_attack_anim_rpc.rpc()
 	_attack_cooldown_left = enemy_data.attack_cooldown if enemy_data != null else 1.1
 
 
 @rpc("authority", "call_local", "unreliable")
-func _trigger_attack_anim_rpc() -> void:
+func _trigger_attack_anim_rpc(cue_override: StringName = &"", cue_position: Vector3 = Vector3.INF) -> void:
 	_attack_anim_timer = 0.45
+	if cue_override != &"":
+		AudioManager.play_cinematic_cue(cue_override, cue_position)
+	elif enemy_data != null:
+		AudioManager.play_enemy_cue(enemy_data.id, &"strike", get_shot_body_center())
+
+
+func _allows_attack(_distance: float) -> bool:
+	return true
+
+
+func approach_side() -> int:
+	var suffix: String = String(name).get_slice("_", 1)
+	return posmod(suffix.to_int(), 3) - 1
+
+
+func _choose_approach(destination: Vector3, arena: OutpostAlphaMap) -> Vector3:
+	if arena == null or not (self is EnemyHorde or self is EnemyRunner or self is EnemySaboteur or self is EnemyLeaper):
+		return Vector3.INF
+	var side: int = approach_side()
+	var offset: Vector3 = destination - global_position
+	var flat := Vector3(offset.x, 0.0, offset.z)
+	if side == 0 or flat.length() < 15.0:
+		return Vector3.INF
+	var lane_candidates: Array[Vector3] = []
+	for deck: Dictionary in arena.elevated_decks:
+		var center: Vector3 = deck["center"]
+		lane_candidates.append(center)
+	for bridge: Dictionary in arena.skybridges:
+		lane_candidates.append(Vector3(bridge["x"], bridge["deck_height"], (float(bridge["z_start"]) + float(bridge["z_end"])) * 0.5))
+	var lateral := flat.normalized().cross(Vector3.UP)
+	var selected: Vector3 = Vector3.INF
+	var detour: float = INF
+	for waypoint: Vector3 in lane_candidates:
+		if (waypoint - global_position).dot(lateral) * side < 1.5:
+			continue
+		var length: float = global_position.distance_to(waypoint) + waypoint.distance_to(destination)
+		if length < detour and length < flat.length() * 1.45:
+			selected = waypoint
+			detour = length
+	if selected.is_finite():
+		return selected
+	return global_position.lerp(destination, 0.56) + lateral * float(side) * 6.0
+
+
+func _update_approach_progress(delta: float) -> void:
+	if not _approach_waypoint.is_finite():
+		return
+	var distance: float = global_position.distance_to(_approach_waypoint)
+	_approach_time_without_progress += delta
+	if distance < _approach_best_distance - 0.18:
+		_approach_best_distance = distance
+		_approach_time_without_progress = 0.0
+	if distance < 1.65 or _approach_time_without_progress > 2.1:
+		_approach_waypoint = Vector3.INF
+		_update_navigation_target()
+
+
+func _navigation_goal(target: Node3D) -> Vector3:
+	return target.global_position
 
 
 func _update_navigation_target() -> void:
 	if not is_instance_valid(_current_target):
 		return
+	var destination: Vector3 = _navigation_goal(_current_target)
+	var world := get_tree().get_first_node_in_group(&"match_world") as MatchWorld
+	if _approach_goal != _current_target:
+		_approach_goal = _current_target
+		_approach_waypoint = _choose_approach(destination, world.map_root if world != null else null)
+		_approach_best_distance = INF
+		_approach_time_without_progress = 0.0
+		if _approach_waypoint.is_finite() and nav_agent != null:
+			var nav_map: RID = nav_agent.get_navigation_map()
+			if NavigationServer3D.map_get_iteration_id(nav_map) > 0:
+				var nearest: Vector3 = NavigationServer3D.map_get_closest_point(nav_map, _approach_waypoint)
+				var path: PackedVector3Array = NavigationServer3D.map_get_path(nav_map, global_position, nearest, true)
+				if not path.is_empty() and nearest.distance_to(_approach_waypoint) < 3.0 and path[-1].distance_to(nearest) < 1.2:
+					_approach_waypoint = nearest
+				else:
+					_approach_waypoint = Vector3.INF
+	if _approach_waypoint.is_finite():
+		destination = _approach_waypoint
 	if nav_agent != null:
-		nav_agent.target_position = _current_target.global_position
-	var match_world := get_tree().get_first_node_in_group(&"match_world")
-	if match_world != null:
-		var validator := match_world.get_node_or_null("MatchSystems/NavigationValidator") as NavigationValidator
+		nav_agent.target_position = destination
+	if world != null:
+		var validator := world.get_node_or_null("MatchSystems/NavigationValidator") as NavigationValidator
 		if validator != null:
-			_grid_path = validator.get_grid_path(global_position, _current_target.global_position)
+			_grid_path = validator.get_grid_path(global_position, destination)
 			_grid_path_index = 0
 
 
@@ -545,7 +1020,7 @@ func _get_next_move_point(target_pos: Vector3) -> Vector3:
 		else:
 			return wp
 
-	return target_pos
+	return _navigation_goal(_current_target) if is_instance_valid(_current_target) else target_pos
 
 
 func _update_visuals(delta: float) -> void:
@@ -557,6 +1032,8 @@ func _update_visuals(delta: float) -> void:
 
 	var moved_vec := Vector2(global_position.x - _prev_visual_pos.x, global_position.z - _prev_visual_pos.z)
 	_prev_visual_pos = global_position
+	if _uses_movement_audio:
+		_update_movement_audio(moved_vec.length())
 	var raw_speed: float = 0.0
 	if NetworkManager.is_host():
 		raw_speed = Vector2(velocity.x, velocity.z).length()
@@ -621,6 +1098,22 @@ func _update_visuals(delta: float) -> void:
 		else:
 			_body_mat_instance.emission_enabled = false
 			_body_mat_instance.albedo_color = _base_body_color.lerp(Color(0.32, 0.88, 1.0), 0.65) if is_slowed else _base_body_color
+
+	if _shot_hitbox != null:
+		_shot_hitbox.rotation.y = facing_yaw
+	if _weakpoint_glow != null:
+		_weakpoint_glow.visible = is_weakpoint_open()
+	_stagger_pose_left = maxf(0.0, _stagger_pose_left - delta)
+	if visual_root != null:
+		visual_root.rotation.x = -0.13 * sin(PI * _stagger_pose_left / 0.11)
+		if _emerge_timer > 0.0:
+			_emerge_timer = maxf(0.0, _emerge_timer - delta)
+			var et: float = 1.0 - (_emerge_timer / EMERGE_DURATION)
+			var ease_t: float = 1.0 - pow(1.0 - et, 3.0)
+			visual_root.scale = Vector3.ONE * lerpf(0.28, 1.0, ease_t)
+			visual_root.position.y -= (1.0 - ease_t) * 0.55
+		elif visual_root.scale != Vector3.ONE:
+			visual_root.scale = Vector3.ONE
 
 	_update_status_vfx_visuals(delta)
 

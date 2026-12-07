@@ -5,6 +5,8 @@ extends Node3D
 
 const PICKUP_RADIUS: float = 2.4
 
+@export var exploration_only: bool = false
+
 var scrap_amount: int = 45
 var heal_amount: float = 35.0
 var _collected: bool = false
@@ -32,13 +34,27 @@ func _ready() -> void:
 		var v_root := get_node_or_null("VisualRoot") as Node3D
 		if v_root != null:
 			var crate_model := "res://assets/models/props/lootbox.glb" if ResourceLoader.exists("res://assets/models/props/lootbox.glb") else "res://assets/models/props/crate-medium.glb"
+			var target_size := Vector3(1.35, 0.96, 1.35)
+			var lift: float = 0.18
+			if exploration_only:
+				var toolbox: String = CircularLaboratoryBuilder.TOOLBOX_MODEL
+				crate_model = toolbox if ResourceLoader.exists(toolbox) else "res://assets/models/environment/wooden_crate_01/wooden_crate_01_1k.gltf"
+				target_size = Vector3(1.10, 0.58, 0.75)
+				lift = 0.025
+				if beacon_mesh != null:
+					beacon_mesh.hide()
+				var label := v_root.get_node_or_null("Label3D") as Label3D
+				if label != null:
+					label.text = "SUCATA"
+					label.no_depth_test = false
+					label.position.y = 0.86
 			var fitted := AssetSwapHelper.attach_fitted_model(
 				v_root,
 				crate_model,
-				Vector3(1.35, 0.96, 1.35),
+				target_size,
 				true,
 				0.0,
-				0.18
+				lift
 			)
 			if fitted != null and crate_mesh != null:
 				crate_mesh.visible = false

@@ -8,9 +8,15 @@ const LAYER_COVER: int = 2
 
 const TERRAIN_SHADER: Shader = preload("res://assets/shaders/desert_terrain.gdshader")
 const FOREST_TERRAIN_SHADER: Shader = preload("res://assets/shaders/forest_terrain.gdshader")
-const HAZARD_SHADER: Shader = preload("res://assets/shaders/hazard_metal.gdshader")
+const HAZARD_MATERIAL: ShaderMaterial = preload("res://assets/shaders/map_hazard_metal.tres")
 const WATER_SHADER: Shader = preload("res://assets/shaders/water_surface.gdshader")
 const LAVA_SHADER: Shader = preload("res://assets/shaders/lava_hazard.gdshader")
+const FIRE_ESCAPE_MODEL: String = "res://assets/models/environment/modular_fire_escape/modular_fire_escape_1k.gltf"
+const INDUSTRIAL_PIPES_MODEL: String = "res://assets/models/environment/modular_industrial_pipes_01/modular_industrial_pipes_01_1k.gltf"
+const CONCRETE_BARRIER_MODEL: String = "res://assets/models/environment/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf"
+const CARGO_CRATE_MODEL: String = "res://assets/models/environment/wooden_crate_01/wooden_crate_01_1k.gltf"
+const FORT_MODEL: String = "res://assets/models/environment/modular_fort_01/modular_fort_01_1k.gltf"
+const FOREST_CANOPY_MODEL: String = "res://assets/models/nature/pine_sapling_small/pine_sapling_small_1k.gltf"
 
 var core_spawn_position: Vector3 = Vector3.ZERO
 var player_spawn_points: Array[Vector3] = [
@@ -51,6 +57,16 @@ var supply_drop_positions: Array[Vector3] = [
 	Vector3(0.0, 0.0, -32.0),
 	Vector3(0.0, 0.0, 32.0),
 ]
+## Pontos táticos de barris explosivos físicos (Poly Haven Barrel_01_1k) gerenciados pelo MatchWorld.
+var explosive_barrel_spawn_points: Array[Vector3] = []
+## Zonas abertas para pouso orbital de Cápsulas Drop Pod (SP13) fora do miolo do CORE e bases.
+var drop_pod_landing_points: Array[Vector3] = []
+var exploration_salvage_points: Array[Vector3] = []
+## Flag de mapa fechado (ex.: Bunker/Laboratório SP14.2) para alternar Drop Pods -> Comportas.
+var is_enclosed_map: bool = false
+## Raiz do teto arquitetônico de mapas fechados para recorte automático FPS <-> Isométrica (SP14.2).
+var interior_roof_root: Node3D = null
+var expedition_decks: Array[Rect2i] = []
 
 @export var layout_variant: StringName = &"outpost_alpha"
 
@@ -62,10 +78,12 @@ var elevated_decks: Array[Dictionary] = []
 var skybridges: Array[Dictionary] = []
 var static_obstacle_rects: Array[Rect2] = []
 var hazard_zones: Array[HazardZone] = []
+var _walkway_edge_material: StandardMaterial3D
 
 @onready var navigation_region: NavigationRegion3D = $NavigationRegion3D
 @onready var geometry_root: Node3D = $NavigationRegion3D/GeometryRoot
 @onready var world_environment: WorldEnvironment = get_node_or_null("WorldEnvironment")
+@onready var _outdoor_sky: Sky = world_environment.environment.sky if world_environment != null else null
 @onready var main_sun_light: DirectionalLight3D = get_node_or_null("DirectionalLight3D")
 @onready var fill_light: DirectionalLight3D = get_node_or_null("FillLight3D")
 
@@ -78,6 +96,8 @@ func _ready() -> void:
 
 func apply_layout_variant(variant_id: StringName) -> void:
 	layout_variant = variant_id
+	interior_roof_root = null
+	expedition_decks.clear()
 	if geometry_root != null:
 		for child: Node in geometry_root.get_children():
 			geometry_root.remove_child(child)
@@ -88,7 +108,18 @@ func apply_layout_variant(variant_id: StringName) -> void:
 	_configure_and_bake_navigation()
 
 
+func set_interior_roof_visible(show_roof: bool) -> void:
+	if interior_roof_root != null and is_instance_valid(interior_roof_root):
+		interior_roof_root.visible = show_roof
+	if is_inside_tree():
+		for roof_node: Node in get_tree().get_nodes_in_group(&"interior_roof_cutaway"):
+			var r3d := roof_node as Node3D
+			if r3d != null and is_instance_valid(r3d):
+				r3d.visible = show_roof
+
+
 func _build_variant_geometry() -> void:
+	exploration_salvage_points.clear()
 	match layout_variant:
 		&"canyon_depot":
 			_build_canyon_depot_geometry()
@@ -98,6 +129,19 @@ func _build_variant_geometry() -> void:
 			_build_dense_forest_geometry()
 		&"lava_caldera":
 			_build_lava_caldera_geometry()
+		&"frontier_valley":
+			FrontierValleyBuilder.build(self)
+		&"subterranean_bunker":
+			SubterraneanBunkerBuilder.build(self)
+		CircularLaboratoryBuilder.MAP_ID:
+			CircularLaboratoryBuilder.build(self)
+		ExpeditionLaboratory.MAP_ID:
+			ExpeditionLaboratory.build(self)
+		BunkerWoods.MAP_ID:
+			var scene := load("res://src/maps/bunker_woods.tscn") as PackedScene
+			var woods := scene.instantiate() as BunkerWoods
+			geometry_root.add_child(woods)
+			woods.compose(self)
 		_:
 			_build_map_geometry()
 
@@ -142,12 +186,12 @@ func _build_map_geometry() -> void:
 	# Chão árido + plataforma industrial do CORE via shader + texturas PBR reais
 	var terrain_mat := ShaderMaterial.new()
 	terrain_mat.shader = TERRAIN_SHADER
-	_configure_terrain_pbr(terrain_mat)
+	terrain_mat.set_shader_parameter("fortress_surface", true)
+	_configure_terrain_pbr(terrain_mat, true)
 	_create_ground_body(terrain_mat)
 
 	# Muros industriais do perímetro externo
-	var wall_mat := ShaderMaterial.new()
-	wall_mat.shader = HAZARD_SHADER
+	var wall_mat: ShaderMaterial = HAZARD_MATERIAL
 	_create_wall_segment("WallNorth", Vector3(0.0, 1.7, -50.5), Vector3(102.0, 3.4, 1.5), wall_mat)
 	_create_wall_segment("WallSouth", Vector3(0.0, 1.7, 50.5), Vector3(102.0, 3.4, 1.5), wall_mat)
 	_create_wall_segment("WallWest", Vector3(-50.5, 1.7, 0.0), Vector3(1.5, 3.4, 102.0), wall_mat)
@@ -240,8 +284,7 @@ func _build_map_geometry() -> void:
 		_create_industrial_container(p["name"], p["pos"], p["size"], p["mat"], cargo_trim)
 
 	# Barricadas táticas militares (layer 2: cover) bloqueando tiros e linha de visão
-	var cover_mat := ShaderMaterial.new()
-	cover_mat.shader = HAZARD_SHADER
+	var cover_mat: ShaderMaterial = HAZARD_MATERIAL
 	var cover_accent := StandardMaterial3D.new()
 	cover_accent.albedo_color = Color(0.18, 0.72, 0.95, 1.0)
 	cover_accent.emission_enabled = true
@@ -283,8 +326,7 @@ func _build_map_geometry() -> void:
 	pad_mat_led.emission = Color(0.16, 0.72, 1.0)
 	pad_mat_led.emission_energy_multiplier = 1.9
 
-	var pad_mat_hazard := ShaderMaterial.new()
-	pad_mat_hazard.shader = HAZARD_SHADER
+	var pad_mat_hazard: ShaderMaterial = HAZARD_MATERIAL
 
 	for i: int in range(turret_pad_positions.size()):
 		_create_turret_pad(i + 1, turret_pad_positions[i], pad_mat_outer, pad_mat_hazard, pad_mat_led)
@@ -307,10 +349,157 @@ func _build_map_geometry() -> void:
 	for sp: Vector3 in enemy_spawn_points:
 		_create_spawn_beacon(sp, spawn_ring_mat)
 
-	_build_central_octagonal_plaza()
+	_build_central_octagonal_plaza(terrain_mat)
+	_build_fortress_flanks()
 	_add_scifi_landmark_props(false)
 	_add_outpost_architectural_details()
 	_build_outer_landscape(false)
+	_add_fortress_embers()
+
+
+func _build_fortress_flanks() -> void:
+	var flank_size := Vector2(4.8, 4.8)
+	var height: float = 2.25
+	var ramp_run: float = 5.2
+	var ramp_width: float = 3.2
+	var ramp_depth: float = 0.34
+	var half_span: float = flank_size.y * 0.5
+	var slope_length: float = Vector2(ramp_run, height).length()
+	var pitch: float = atan2(height, ramp_run)
+	var show_models: bool = not DisplayServer.get_name().to_lower().contains("headless")
+	var escape_kit: Node3D = null
+	var pipe_mesh: Mesh = null
+	var pier_material: StandardMaterial3D = null
+	var steel_material: StandardMaterial3D = null
+	if show_models:
+		escape_kit = (load(FIRE_ESCAPE_MODEL) as PackedScene).instantiate() as Node3D
+		var pipe_kit := (load(INDUSTRIAL_PIPES_MODEL) as PackedScene).instantiate() as Node3D
+		var pipe_segment := pipe_kit.get_node("modular_industrial_pipes_01_pipe02") as MeshInstance3D
+		pipe_mesh = pipe_segment.mesh
+		pipe_kit.free()
+		pier_material = AssetSwapHelper.create_pbr_texture_material(
+			"res://assets/textures/pbr/brushed_concrete_03", "brushed_concrete_03",
+			Color(0.49, 0.53, 0.56), 0.0, 0.88, Vector3.ONE * 0.45
+		)
+		steel_material = AssetSwapHelper.create_pbr_texture_material(
+			"res://assets/textures/pbr/blue_metal_plate", "blue_metal_plate",
+			Color(0.42, 0.45, 0.49), 0.4, 0.83, Vector3.ONE * 0.65
+		)
+		steel_material.roughness_texture = null
+		steel_material.normal_scale = 0.55
+
+	for side: float in [-1.0, 1.0]:
+		var flank := Node3D.new()
+		flank.name = "FortressFlankNW" if side < 0.0 else "FortressFlankSE"
+		flank.position = Vector3(14.0 * side, 0.0, 14.0 * side)
+		flank.rotation.y = 0.0 if side < 0.0 else PI
+		geometry_root.add_child(flank)
+
+		var deck := _add_fortress_collider(
+			flank, "Deck", Vector3.UP * (height * 0.5),
+			Vector3(flank_size.x, height, flank_size.y)
+		)
+		var ramp_top_center := Vector3(0.0, height * 0.5, half_span + ramp_run * 0.5)
+		var ramp_normal := Vector3(0.0, cos(pitch), sin(pitch))
+		var ramp := _add_fortress_collider(
+			flank, "Ramp", ramp_top_center - ramp_normal * ramp_depth * 0.5,
+			Vector3(ramp_width, ramp_depth, slope_length + 0.08), LAYER_WORLD_STATIC, pitch
+		)
+		var cover := _add_fortress_collider(
+			flank, "Parapet", Vector3(0.0, height + 0.54, -half_span + 0.33),
+			Vector3(4.5, 1.08, 0.62), LAYER_COVER
+		)
+		for edge: float in [-1.0, 1.0]:
+			var rail := _add_fortress_collider(
+				flank, "WestRail" if edge < 0.0 else "EastRail",
+				Vector3(edge * (half_span - 0.16), height + 0.47, 0.10),
+				Vector3(0.32, 0.94, 4.35), LAYER_COVER
+			)
+			if show_models:
+				_place_fortress_mesh(rail, escape_kit, "modular_fire_escape_railing_middle",
+					Vector3(4.35, 0.94, 0.32), Vector3.UP * 0.47, edge * PI * 0.5)
+
+		# A grade de construção recebe só a projeção dos volumes que ocupam o térreo.
+		var deck_xz := Vector2(flank.position.x, flank.position.z)
+		var ramp_xz := Vector2(ramp.global_position.x, ramp.global_position.z)
+		var ramp_footprint := Vector2(ramp_width, ramp_run + 0.23)
+		static_obstacle_rects.append(Rect2(deck_xz - flank_size * 0.5, flank_size))
+		static_obstacle_rects.append(Rect2(ramp_xz - ramp_footprint * 0.5, ramp_footprint))
+		elevated_decks.append({"center": flank.position + Vector3.UP * height, "size": flank_size, "height": height})
+
+		if not show_models:
+			continue
+		_add_fortress_surface(deck, Vector3(4.56, height - 0.24, 4.56), -0.12, pier_material)
+		# Chapas contínuas sob as grades eliminam os vãos do módulo de escada.
+		_add_fortress_surface(deck, Vector3(4.8, 0.18, 4.8), height * 0.5 - 0.13, steel_material)
+		_add_fortress_surface(ramp, Vector3(ramp_width, 0.17, slope_length + 0.06),
+			ramp_depth * 0.5 - 0.13, steel_material)
+		_add_walkway_edges(deck, flank_size.x, flank_size.y, height * 0.5 + 0.018)
+		_add_walkway_edges(ramp, ramp_width, slope_length, ramp_depth * 0.5 + 0.018)
+		for row: float in [-1.0, 0.0, 1.0]:
+			_place_fortress_mesh(deck, escape_kit, "modular_fire_escape_platform_middle",
+				Vector3(4.8, 0.36, 1.6), Vector3(0.0, height * 0.5, row * 1.6))
+		for edge: float in [-1.0, 1.0]:
+			_place_fortress_mesh(ramp, escape_kit, "modular_fire_escape_platform_middle",
+				Vector3(slope_length + 0.06, ramp_depth, ramp_width * 0.5),
+				Vector3(edge * ramp_width * 0.25, ramp_depth * 0.5, 0.0), PI * 0.5)
+			for section: float in [-1.0, 1.0]:
+				var pipe := MeshInstance3D.new()
+				pipe.mesh = pipe_mesh
+				pipe.rotation.x = PI * 0.5
+				pipe.scale = Vector3(1.6, 1.06, 1.6)
+				pipe.position = Vector3(edge * 2.23, -0.38, section * 1.035)
+				deck.add_child(pipe)
+		AssetSwapHelper.attach_fitted_model(cover, CONCRETE_BARRIER_MODEL,
+			Vector3(4.5, 1.08, 0.62), false, 0.0, -0.54)
+
+	if show_models:
+		escape_kit.free()
+
+
+func _add_fortress_collider(
+	parent: Node3D, node_name: String, center: Vector3, size: Vector3,
+	layer: int = LAYER_WORLD_STATIC, pitch: float = 0.0
+) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = center
+	body.rotation.x = pitch
+	body.collision_layer = 1 << (layer - 1)
+	body.collision_mask = 0
+	body.add_to_group(&"navigation_source")
+	var collision := CollisionShape3D.new()
+	collision.name = "Shape"
+	var box := BoxShape3D.new()
+	box.size = size
+	collision.shape = box
+	body.add_child(collision)
+	parent.add_child(body)
+	return body
+
+
+func _add_fortress_surface(parent: Node3D, size: Vector3, elevation: float, material: Material) -> void:
+	var mesh := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	mesh.mesh = box
+	mesh.material_override = material
+	mesh.position.y = elevation
+	parent.add_child(mesh)
+
+
+func _place_fortress_mesh(
+	parent: Node3D, kit: Node3D, model_name: String, size: Vector3, top: Vector3, yaw: float = 0.0
+) -> void:
+	var source := kit.get_node(model_name) as MeshInstance3D
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = source.mesh
+	var bounds: AABB = mesh.get_aabb()
+	mesh.scale = size / bounds.size
+	mesh.rotation.y = yaw
+	var anchor := Vector3(bounds.get_center().x, bounds.end.y, bounds.get_center().z)
+	mesh.position = top - (anchor * mesh.scale).rotated(Vector3.UP, yaw)
+	parent.add_child(mesh)
 
 
 func _build_canyon_depot_geometry() -> void:
@@ -345,10 +534,10 @@ func _build_canyon_depot_geometry() -> void:
 		Vector3(30.0, 0.0, 0.0),
 	]
 	supply_drop_positions = [
-		Vector3(-34.0, 0.0, -24.0),
-		Vector3(34.0, 0.0, -24.0),
-		Vector3(-34.0, 0.0, 24.0),
-		Vector3(34.0, 0.0, 24.0),
+		Vector3(-30.0, 0.0, -16.0),
+		Vector3(30.0, 0.0, -16.0),
+		Vector3(-30.0, 0.0, 16.0),
+		Vector3(30.0, 0.0, 16.0),
 		Vector3(0.0, 0.0, -42.0),
 		Vector3(0.0, 0.0, 42.0),
 	]
@@ -361,8 +550,7 @@ func _build_canyon_depot_geometry() -> void:
 	terrain_mat.set_shader_parameter("rock_tint", Vector3(0.24, 0.14, 0.12))
 	_create_ground_body(terrain_mat, Vector3(128.0, 1.0, 128.0))
 
-	var wall_mat := ShaderMaterial.new()
-	wall_mat.shader = HAZARD_SHADER
+	var wall_mat: ShaderMaterial = HAZARD_MATERIAL
 	_create_wall_segment("WallNorth", Vector3(0.0, 1.9, -62.5), Vector3(126.5, 3.8, 1.5), wall_mat)
 	_create_wall_segment("WallSouth", Vector3(0.0, 1.9, 62.5), Vector3(126.5, 3.8, 1.5), wall_mat)
 	_create_wall_segment("WallWest", Vector3(-62.5, 1.9, 0.0), Vector3(1.5, 3.8, 126.5), wall_mat)
@@ -448,8 +636,7 @@ func _build_canyon_depot_geometry() -> void:
 	]:
 		_create_industrial_container("Depot_%d_%d" % [int(c_pos.x), int(c_pos.z)], c_pos, Vector3(5.4, 2.6, 2.6), cargo_mat, cargo_trim)
 
-	var cover_mat := ShaderMaterial.new()
-	cover_mat.shader = HAZARD_SHADER
+	var cover_mat: ShaderMaterial = HAZARD_MATERIAL
 	var cover_accent := StandardMaterial3D.new()
 	cover_accent.albedo_color = Color(1.0, 0.62, 0.18, 1.0)
 	cover_accent.emission_enabled = true
@@ -480,8 +667,7 @@ func _build_canyon_depot_geometry() -> void:
 	pad_mat_led.emission_enabled = true
 	pad_mat_led.emission = Color(1.0, 0.55, 0.12)
 	pad_mat_led.emission_energy_multiplier = 1.9
-	var pad_mat_hazard := ShaderMaterial.new()
-	pad_mat_hazard.shader = HAZARD_SHADER
+	var pad_mat_hazard: ShaderMaterial = HAZARD_MATERIAL
 	for i: int in range(turret_pad_positions.size()):
 		_create_turret_pad(i + 1, turret_pad_positions[i], pad_mat_outer, pad_mat_hazard, pad_mat_led)
 
@@ -505,6 +691,8 @@ func _build_canyon_depot_geometry() -> void:
 	_add_scifi_landmark_props(true)
 	_add_outpost_architectural_details()
 	_build_outer_landscape(true)
+	_add_biome_drift(Vector3(0.0, 2.4, -28.0), Color(0.74, 0.43, 0.26, 0.22), 0.24)
+	_add_biome_drift(Vector3(0.0, 2.4, 28.0), Color(0.74, 0.43, 0.26, 0.22), 0.24)
 
 
 func _create_ground_body(mat: Material, box_dim: Vector3 = Vector3(104.0, 1.0, 104.0)) -> void:
@@ -576,15 +764,24 @@ func _create_elevated_tactical_deck(
 	rim_mesh.material_override = trim_mat
 	deck_root.add_child(rim_mesh)
 
-	# Pilares industriais de sustentacao nos 4 cantos (apenas visuais para manter fluxo debaixo limpo)
+	# Pilares industriais de sustentacao nos 4 cantos com colisão física real
 	var hx: float = deck_size.x * 0.5 - 0.55
 	var hz: float = deck_size.y * 0.5 - 0.55
-	if not DisplayServer.get_name().to_lower().contains("headless"):
-		for corner: Vector3 in [Vector3(-hx, 0.0, -hz), Vector3(hx, 0.0, -hz), Vector3(-hx, 0.0, hz), Vector3(hx, 0.0, hz)]:
-			var col_holder := Node3D.new()
-			col_holder.position = corner
-			deck_root.add_child(col_holder)
-			AssetSwapHelper.attach_fitted_model(col_holder, "res://assets/models/environment/Column_1.glb", Vector3(0.95, deck_height - slab_thickness, 0.95), false, 0.0, 0.0)
+	var col_h: float = maxf(0.5, deck_height - slab_thickness)
+	for c_i: int in range(4):
+		var corner: Vector3 = [Vector3(-hx, 0.0, -hz), Vector3(hx, 0.0, -hz), Vector3(-hx, 0.0, hz), Vector3(hx, 0.0, hz)][c_i]
+		_create_static_prop_body(
+			deck_root,
+			"DeckColumn_%d" % c_i,
+			corner,
+			Vector3(0.82, col_h, 0.82),
+			0.0,
+			LAYER_WORLD_STATIC,
+			"res://assets/models/environment/Column_1.glb",
+			Vector3(0.95, col_h, 0.95),
+			false,
+			false
+		)
 
 	# 2 Rampas caminhaveis largas e suaves conectando terreo <-> 1o andar
 	var half_w: float = deck_size.x * 0.5
@@ -623,16 +820,12 @@ func _create_elevated_tactical_deck(
 		ramp_body.add_child(r_mesh)
 
 		if not DisplayServer.get_name().to_lower().contains("headless"):
-			for side_s: float in [-1.0, 1.0]:
-				var strip := MeshInstance3D.new()
-				var s_m := BoxMesh.new()
-				s_m.size = Vector3(0.14, 0.08, slope_len + 0.1)
-				strip.mesh = s_m
-				strip.position = Vector3(side_s * (ramp_width * 0.5 - 0.12), 0.22, 0.0)
-				strip.material_override = trim_mat
-				ramp_body.add_child(strip)
+			_add_walkway_edges(ramp_body, ramp_width, slope_len, 0.218)
 
 		ramp_pivot.add_child(ramp_body)
+
+	if not DisplayServer.get_name().to_lower().contains("headless"):
+		_add_walkway_edges(slab_body, deck_size.x, deck_size.y, slab_thickness * 0.5 + 0.018)
 
 	# Parapeitos nas laterais sem rampa (com abertura central de 3.8m nas bordas conectadas a passarela)
 	var all_yaws: Array[float] = [0.0, PI, PI * 0.5, -PI * 0.5]
@@ -688,6 +881,12 @@ func _create_elevated_tactical_deck(
 		"size": deck_size,
 		"height": deck_height,
 	})
+	var outer_side: float = signf(ground_center.z)
+	var crate_size := Vector3(2.15, 1.08, 1.05)
+	var crate := _add_fortress_collider(deck_root, "CargoCover",
+		Vector3(signf(ground_center.x) * 1.2, deck_height + crate_size.y * 0.5, outer_side * 3.45),
+		crate_size, LAYER_COVER)
+	AssetSwapHelper.attach_fitted_model(crate, CARGO_CRATE_MODEL, crate_size, false, 0.0, -crate_size.y * 0.5)
 
 
 func _create_elevated_skybridge(
@@ -804,35 +1003,93 @@ func _create_elevated_skybridge(
 	})
 
 
+func _create_static_prop_body(
+	parent_node: Node3D,
+	node_name: String,
+	ground_pos: Vector3,
+	col_size: Vector3,
+	yaw: float,
+	layer: int,
+	model_path: String,
+	fit_size: Vector3,
+	uniform_scale: bool = true,
+	register_nav_rect: bool = true
+) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = Vector3(ground_pos.x, ground_pos.y + col_size.y * 0.5, ground_pos.z)
+	body.rotation.y = yaw
+	body.collision_layer = 1 << (layer - 1)
+	body.collision_mask = 0
+	body.add_to_group(&"navigation_source")
+	body.add_to_group(&"map_solid_prop")
+
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = col_size
+	col.shape = shape
+	body.add_child(col)
+	parent_node.add_child(body)
+
+	if register_nav_rect:
+		var abs_c: float = absf(cos(yaw))
+		var abs_s: float = absf(sin(yaw))
+		var rot_w: float = col_size.x * abs_c + col_size.z * abs_s
+		var rot_d: float = col_size.x * abs_s + col_size.z * abs_c
+		static_obstacle_rects.append(Rect2(ground_pos.x - rot_w * 0.5, ground_pos.z - rot_d * 0.5, rot_w, rot_d))
+
+	if not DisplayServer.get_name().to_lower().contains("headless") and not model_path.is_empty():
+		AssetSwapHelper.attach_fitted_model(body, model_path, fit_size, uniform_scale, 0.0, -col_size.y * 0.5)
+	return body
+
+
 func _add_outpost_architectural_details() -> void:
-	if DisplayServer.get_name().to_lower().contains("headless"):
-		return
 	var detail_root := Node3D.new()
 	detail_root.name = "OutpostArchitecturalDetails"
 	geometry_root.add_child(detail_root)
 
-	# Módulos geradores e caixas táticas nos cantos externos (sem postes pirulitos suburbanos)
+	# Módulos geradores e tubulações industriais com física real nos cantos externos
 	var edge_off: float = map_half_extent - 1.2
+	var pipe_idx: int = 0
 	for pipe_d: Dictionary in [
 		{"pos": Vector3(-16.0, 0.0, -edge_off), "yaw": 0.0},
 		{"pos": Vector3(16.0, 0.0, edge_off), "yaw": PI},
 		{"pos": Vector3(-edge_off, 0.0, 16.0), "yaw": PI * 0.5},
 		{"pos": Vector3(edge_off, 0.0, -16.0), "yaw": -PI * 0.5},
 	]:
-		var ph := Node3D.new()
-		ph.position = pipe_d["pos"]
-		detail_root.add_child(ph)
-		AssetSwapHelper.attach_fitted_model(ph, "res://assets/models/environment/Pipes.glb", Vector3(6.8, 1.8, 1.6), false, float(pipe_d["yaw"]), 0.0)
+		_create_static_prop_body(
+			detail_root,
+			"IndustrialPipeRack_%d" % pipe_idx,
+			pipe_d["pos"],
+			Vector3(6.4, 1.75, 1.45),
+			float(pipe_d["yaw"]),
+			LAYER_COVER,
+			"res://assets/models/environment/Pipes.glb",
+			Vector3(6.8, 1.8, 1.6),
+			false,
+			false
+		)
+		pipe_idx += 1
 
 	var ext_c: float = map_half_extent - 5.5
+	var gen_idx: int = 0
 	for g_d: Dictionary in [
 		{"pos": Vector3(-ext_c, 0.0, -ext_c), "yaw": 0.78},
 		{"pos": Vector3(ext_c, 0.0, ext_c), "yaw": -2.35},
 	]:
-		var gh := Node3D.new()
-		gh.position = g_d["pos"]
-		detail_root.add_child(gh)
-		AssetSwapHelper.attach_fitted_model(gh, "res://assets/models/environment/machine_generatorLarge.glb", Vector3(3.2, 2.4, 3.2), true, float(g_d["yaw"]), 0.0)
+		_create_static_prop_body(
+			detail_root,
+			"CornerGenerator_%d" % gen_idx,
+			g_d["pos"],
+			Vector3(3.0, 2.35, 3.0),
+			float(g_d["yaw"]),
+			LAYER_WORLD_STATIC,
+			"res://assets/models/environment/machine_generatorLarge.glb",
+			Vector3(3.2, 2.4, 3.2),
+			true,
+			true
+		)
+		gen_idx += 1
 
 
 func _create_wall_segment(node_name: String, pos: Vector3, box_size: Vector3, mat: Material) -> void:
@@ -875,10 +1132,7 @@ func _create_wall_segment(node_name: String, pos: Vector3, box_size: Vector3, ma
 		cm.size = Vector3(box_size.x + 0.16, 0.18, box_size.z + 0.16)
 		cap_mesh.mesh = cm
 		cap_mesh.position = Vector3(0.0, -box_size.y * 0.5 + parapet_h + 0.06, 0.0)
-		var cmat := StandardMaterial3D.new()
-		cmat.albedo_color = Color(0.14, 0.17, 0.21)
-		cmat.metallic = 0.78
-		cmat.roughness = 0.34
+		var cmat: Material = mat
 		cap_mesh.material_override = cmat
 		body.add_child(cap_mesh)
 
@@ -1021,7 +1275,7 @@ func _create_rock_formation(
 	static_obstacle_rects.append(Rect2(pos.x - box_size.x * 0.5, pos.z - box_size.z * 0.5, box_size.x, box_size.z))
 
 
-func _configure_terrain_pbr(terrain_mat: ShaderMaterial) -> void:
+func _configure_terrain_pbr(terrain_mat: ShaderMaterial, fortress: bool = false) -> void:
 	if DisplayServer.get_name().to_lower().contains("headless"):
 		return
 	var s_diff := load("res://assets/textures/pbr/aerial_sand/aerial_sand_diff_1k.jpg") as Texture2D
@@ -1030,9 +1284,11 @@ func _configure_terrain_pbr(terrain_mat: ShaderMaterial) -> void:
 	var m_diff := load("res://assets/textures/pbr/blue_metal_plate/blue_metal_plate_diff_1k.jpg") as Texture2D
 	var m_nor := load("res://assets/textures/pbr/blue_metal_plate/blue_metal_plate_nor_gl_1k.jpg") as Texture2D
 	var m_rough := load("res://assets/textures/pbr/blue_metal_plate/blue_metal_plate_rough_1k.jpg") as Texture2D
-	var r_diff := load("res://assets/textures/pbr/asphalt_track/asphalt_track_diff_1k.jpg") as Texture2D
-	var r_nor := load("res://assets/textures/pbr/asphalt_track/asphalt_track_nor_gl_1k.jpg") as Texture2D
-	var r_rough := load("res://assets/textures/pbr/asphalt_track/asphalt_track_rough_1k.jpg") as Texture2D
+	var road_texture: String = "brushed_concrete_03" if fortress else "asphalt_track"
+	var road_path: String = "res://assets/textures/pbr/%s/%s" % [road_texture, road_texture]
+	var r_diff := load(road_path + "_diff_1k.jpg") as Texture2D
+	var r_nor := load(road_path + "_nor_gl_1k.jpg") as Texture2D
+	var r_rough := load(road_path + "_rough_1k.jpg") as Texture2D
 	if s_diff != null and s_nor != null and s_rough != null:
 		terrain_mat.set_shader_parameter("sand_albedo_tex", s_diff)
 		terrain_mat.set_shader_parameter("sand_normal_tex", s_nor)
@@ -1048,7 +1304,26 @@ func _configure_terrain_pbr(terrain_mat: ShaderMaterial) -> void:
 	terrain_mat.set_shader_parameter("use_pbr_textures", 1.0)
 
 
-func _build_central_octagonal_plaza() -> void:
+func _add_walkway_edges(parent: Node3D, width: float, run: float, elevation: float) -> void:
+	if _walkway_edge_material == null:
+		_walkway_edge_material = AssetSwapHelper.create_pbr_texture_material(
+			"res://assets/textures/pbr/metal_plate_02", "metal_plate_02",
+			Color(0.73, 0.54, 0.31), 0.28, 0.66, Vector3.ONE * 1.64
+		)
+		_walkway_edge_material.normal_scale = 0.52
+	var strip := BoxMesh.new()
+	strip.size = Vector3(0.15, 0.026, run - 0.12)
+	for side: float in [-1.0, 1.0]:
+		var edge := MeshInstance3D.new()
+		edge.name = "WalkwayEdgeWest" if side < 0.0 else "WalkwayEdgeEast"
+		edge.mesh = strip
+		edge.material_override = _walkway_edge_material
+		edge.position = Vector3(side * (width * 0.5 - 0.16), elevation, 0.0)
+		edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(edge)
+
+
+func _build_central_octagonal_plaza(fortress_material: ShaderMaterial = null) -> void:
 	if DisplayServer.get_name().to_lower().contains("headless"):
 		return
 	var plaza_root := Node3D.new()
@@ -1071,14 +1346,22 @@ func _build_central_octagonal_plaza() -> void:
 		0.38,
 		Vector3(1.8, 1.8, 1.8)
 	)
-	var deck_grate_mat: StandardMaterial3D = AssetSwapHelper.create_pbr_texture_material(
-		"res://assets/textures/pbr/asphalt_track",
-		"asphalt_track",
-		Color(0.32, 0.35, 0.39),
-		0.45,
-		0.46,
-		Vector3(0.45, 0.45, 0.45)
-	)
+	var deck_grate_mat: StandardMaterial3D
+	if fortress_material != null:
+		steel_frame_mat.roughness = 0.76
+		steel_frame_mat.roughness_texture = null
+		steel_frame_mat.normal_scale = 0.65
+		deck_grate_mat = AssetSwapHelper.create_pbr_texture_material(
+			"res://assets/textures/pbr/blue_metal_plate", "blue_metal_plate",
+			Color(0.68, 0.72, 0.76), 0.42, 0.85, Vector3.ONE * 0.64
+		)
+		deck_grate_mat.roughness_texture = null
+		deck_grate_mat.normal_scale = 0.58
+	else:
+		deck_grate_mat = AssetSwapHelper.create_pbr_texture_material(
+			"res://assets/textures/pbr/asphalt_track", "asphalt_track",
+			Color(0.32, 0.35, 0.39), 0.45, 0.46, Vector3(0.45, 0.45, 0.45)
+		)
 	var rail_mat := StandardMaterial3D.new()
 	rail_mat.albedo_color = Color(0.17, 0.19, 0.22)
 	rail_mat.metallic = 0.82
@@ -1094,7 +1377,7 @@ func _build_central_octagonal_plaza() -> void:
 	oct_base.mesh = oct_mesh
 	oct_base.position = Vector3(0.0, 0.08, 0.0)
 	oct_base.rotation.y = PI * 0.125
-	oct_base.material_override = plaza_mat
+	oct_base.material_override = fortress_material if fortress_material != null else plaza_mat
 	plaza_root.add_child(oct_base)
 
 	var curb_beam := BoxMesh.new()
@@ -1126,6 +1409,7 @@ func _build_central_octagonal_plaza() -> void:
 		dm.position = Vector3(0.0, 0.03, 0.0)
 		dm.material_override = deck_grate_mat
 		br_holder.add_child(dm)
+		_add_walkway_edges(br_holder, deck_mesh.size.x, deck_mesh.size.z, 0.074)
 
 		for sx: float in [-2.68, 2.68]:
 			var km := MeshInstance3D.new()
@@ -1201,101 +1485,206 @@ func _build_central_octagonal_plaza() -> void:
 	plaza_root.add_child(inner_ring)
 
 
-func _add_scifi_landmark_props(is_canyon: bool) -> void:
+func _add_fortress_embers() -> void:
+	_add_biome_drift(Vector3(-27.0, 1.8, -31.0), Color(1.0, 0.55, 0.28, 0.46), 0.115)
+	_add_biome_drift(Vector3(27.0, 1.8, 31.0), Color(0.68, 0.68, 0.72, 0.30), 0.19)
+
+
+func _add_biome_drift(center: Vector3, tint: Color, mote_size: float, rising: bool = false) -> void:
 	if DisplayServer.get_name().to_lower().contains("headless"):
 		return
-	# Nave cargueiro pouso tático nos setores externos sem bloquear rotas
+	var feather := Gradient.new()
+	feather.colors = PackedColorArray([Color.WHITE, Color(1.0, 1.0, 1.0, 0.0)])
+	var sprite := GradientTexture2D.new()
+	sprite.gradient = feather
+	sprite.fill = GradientTexture2D.FILL_RADIAL
+	sprite.fill_from = Vector2(0.5, 0.5)
+	sprite.fill_to = Vector2(1.0, 0.5)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	material.vertex_color_use_as_albedo = true
+	material.albedo_texture = sprite
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, 0.22, 0.66, 1.0])
+	fade.colors = PackedColorArray([
+		Color(1.0, 1.0, 1.0, 0.0), Color.WHITE, Color.WHITE, Color(1.0, 1.0, 1.0, 0.0)
+	])
+	var air := CPUParticles3D.new()
+	air.name = "AmbientParticles"
+	air.position = center
+	air.amount = 34
+	air.lifetime = 9.0
+	air.preprocess = 9.0
+	air.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	air.emission_box_extents = Vector3(14.0, 1.5, 9.0)
+	air.direction = Vector3.UP if rising else Vector3(0.76, 0.28, -0.36).normalized()
+	air.spread = 24.0
+	air.gravity = Vector3.ZERO
+	air.initial_velocity_min = 0.28
+	air.initial_velocity_max = 1.0
+	air.scale_amount_min = 0.42
+	air.scale_amount_max = 1.0
+	air.color = tint
+	air.color_ramp = fade
+	var mote := QuadMesh.new()
+	mote.size = Vector2.ONE * mote_size
+	mote.material = material
+	air.mesh = mote
+	geometry_root.add_child(air, true)
+
+
+func _add_scifi_landmark_props(is_canyon: bool) -> void:
+	var is_headless: bool = DisplayServer.get_name().to_lower().contains("headless")
+	# Nave cargueiro com colisão física real nos setores externos (sem bloquear rotas)
 	var ship_off: float = 51.0 if is_canyon else 41.0
 	var ship_positions: Array[Dictionary] = [
 		{"pos": Vector3(-ship_off, 0.0, -ship_off + 1.0), "yaw": 0.65},
 		{"pos": Vector3(ship_off, 0.0, ship_off - 1.0), "yaw": -2.45},
 	]
+	var ship_i: int = 0
 	for sp: Dictionary in ship_positions:
-		var holder := Node3D.new()
-		holder.position = sp["pos"]
-		geometry_root.add_child(holder)
-		AssetSwapHelper.attach_fitted_model(
-			holder,
+		_create_static_prop_body(
+			geometry_root,
+			"DropshipProp_%d" % ship_i,
+			sp["pos"],
+			Vector3(7.4, 2.7, 7.4),
+			float(sp["yaw"]),
+			LAYER_WORLD_STATIC,
 			"res://assets/models/environment/dropship_challenger.glb",
 			Vector3(8.2, 2.8, 8.2),
 			true,
-			float(sp["yaw"]),
-			0.0
+			true
 		)
+		ship_i += 1
 
-	# 4 Torres de refletores industriais nos cantos da praça (sem sobrecarregar orçamento de luz Forward+)
+	# 4 Torres de refletores industriais com colisão física ajustada à base
 	var flood_spots: Array[Dictionary] = [
 		{"pos": Vector3(-12.5, 0.0, -12.5), "look": Vector3(0.0, 0.0, 0.0)},
 		{"pos": Vector3(12.5, 0.0, -12.5), "look": Vector3(0.0, 0.0, 0.0)},
 		{"pos": Vector3(-12.5, 0.0, 12.5), "look": Vector3(0.0, 0.0, 0.0)},
 		{"pos": Vector3(12.5, 0.0, 12.5), "look": Vector3(0.0, 0.0, 0.0)},
 	]
+	var is_fortress: bool = layout_variant == &"outpost_alpha"
+	if is_fortress:
+		flood_spots[0] = {"pos": Vector3(-18.2, 0.0, -13.4), "look": Vector3(-13.7, 1.2, -11.9)}
+		flood_spots[3] = {"pos": Vector3(18.2, 0.0, 13.4), "look": Vector3(13.7, 1.2, 11.9)}
+	var flood_i: int = 0
 	for fs: Dictionary in flood_spots:
 		var f_pos: Vector3 = fs["pos"]
 		var f_look: Vector3 = fs["look"]
-		var f_holder := Node3D.new()
-		f_holder.position = f_pos
 		var to_target: Vector3 = f_look - f_pos
 		var yaw: float = atan2(to_target.x, to_target.z)
-		geometry_root.add_child(f_holder)
-		AssetSwapHelper.attach_fitted_model(
-			f_holder,
+		var f_body: StaticBody3D = _create_static_prop_body(
+			geometry_root,
+			"FloodLightTower_%d" % flood_i,
+			f_pos,
+			Vector3(1.15, 4.2, 0.95),
+			yaw,
+			LAYER_COVER,
 			"res://assets/models/environment/flood_lights/flood_lights_1k.gltf",
 			Vector3(2.2, 4.4, 1.4),
 			true,
-			yaw,
-			0.0
+			false
 		)
-		var spot := SpotLight3D.new()
-		spot.position = Vector3(0.0, 4.1, 0.0)
-		spot.light_color = Color(1.0, 0.72, 0.36)
-		spot.light_energy = 2.8
-		spot.spot_range = 20.0
-		spot.spot_angle = 44.0
-		spot.shadow_enabled = false
-		f_holder.add_child(spot)
-		spot.look_at(f_look + Vector3(0.0, 0.2, 0.0), Vector3.UP)
+		if not is_headless:
+			var spot := SpotLight3D.new()
+			spot.position = Vector3(0.0, 2.0, 0.0)
+			spot.light_color = Color(1.0, 0.83, 0.63) if is_fortress else Color(1.0, 0.72, 0.36)
+			spot.light_energy = 2.15 if is_fortress else 2.8
+			spot.spot_range = 20.0
+			spot.spot_angle = 44.0
+			spot.shadow_enabled = false
+			f_body.add_child(spot)
+			spot.look_at(f_look + Vector3(0.0, 0.2, 0.0), Vector3.UP)
+		flood_i += 1
 
-	# Crateras de impacto planas no terreno
-	var crater_points: Array[Vector3] = []
+	# Afloramentos rasos marcam o terreno junto aos setores de impacto.
+	if not is_headless:
+		var crater_points: Array[Vector3] = []
+		if is_canyon:
+			crater_points = [
+				Vector3(-14.0, 0.05, 24.0),
+				Vector3(14.0, 0.05, -24.0),
+			]
+		else:
+			crater_points = [
+				Vector3(-13.5, 0.05, -24.0),
+				Vector3(13.5, 0.05, 24.0),
+			]
+		for cp: Vector3 in crater_points:
+			var c_holder := Node3D.new()
+			c_holder.position = cp
+			geometry_root.add_child(c_holder)
+			var cr_m := AssetSwapHelper.attach_fitted_model(
+				c_holder,
+				"res://assets/models/nature/rock_07/rock_07_1k.gltf",
+				Vector3(1.3, 0.40, 1.0),
+				false,
+				randf_range(0.0, TAU),
+				0.0
+			)
+			if cr_m != null:
+				AssetSwapHelper.apply_rim_or_tint_to_meshes(cr_m, Color(0.28, 0.28, 0.30), 0.0)
+
+	# Pontos de spawn dos barris explosivos reais (SP12.2 — física + explosão em cadeia)
+	_populate_explosive_barrel_points(is_canyon)
+	_populate_drop_pod_points(is_canyon)
+
+
+func _populate_drop_pod_points(is_canyon: bool) -> void:
+	is_enclosed_map = false
 	if is_canyon:
-		crater_points = [
-			Vector3(-14.0, 0.05, 24.0),
-			Vector3(14.0, 0.05, -24.0),
+		drop_pod_landing_points = [
+			Vector3(-26.0, 0.0, -34.0),
+			Vector3(26.0, 0.0, 34.0),
+			Vector3(-34.0, 0.0, 26.0),
+			Vector3(34.0, 0.0, -26.0),
 		]
 	else:
-		crater_points = [
-			Vector3(-13.5, 0.05, -24.0),
-			Vector3(13.5, 0.05, 24.0),
+		drop_pod_landing_points = [
+			Vector3(-22.0, 0.0, -30.0),
+			Vector3(22.0, 0.0, 30.0),
+			Vector3(-30.0, 0.0, 22.0),
+			Vector3(30.0, 0.0, -22.0),
 		]
-	for cp: Vector3 in crater_points:
-		var c_holder := Node3D.new()
-		c_holder.position = cp
-		geometry_root.add_child(c_holder)
-		var cr_m := AssetSwapHelper.attach_fitted_model(
-			c_holder,
-			"res://assets/models/environment/craterLarge.glb",
-			Vector3(4.8, 0.45, 4.8),
-			true,
-			randf_range(0.0, TAU),
-			0.0
-		)
-		if cr_m != null:
-			AssetSwapHelper.apply_rim_or_tint_to_meshes(cr_m, Color(0.28, 0.28, 0.30), 0.0)
 
-	# Conjuntos decorativos de barris industriais PBR + pods nos cantos externos
-	for b_pos: Vector3 in [Vector3(-37.0, 0.0, -34.0), Vector3(37.0, 0.0, 34.0), Vector3(-37.0, 0.0, 34.0), Vector3(37.0, 0.0, -34.0)]:
-		var b_holder := Node3D.new()
-		b_holder.position = b_pos
-		geometry_root.add_child(b_holder)
-		AssetSwapHelper.attach_fitted_model(
-			b_holder,
-			"res://assets/models/environment/barrel_01/Barrel_01_1k.gltf",
-			Vector3(1.1, 1.35, 1.1),
-			true,
-			0.4,
-			0.0
-		)
+
+func _populate_explosive_barrel_points(is_canyon: bool) -> void:
+	if is_canyon:
+		explosive_barrel_spawn_points = [
+			Vector3(-11.5, 0.0, -28.0),
+			Vector3(-12.9, 0.0, -28.4),
+			Vector3(11.5, 0.0, 28.0),
+			Vector3(12.9, 0.0, 28.4),
+			Vector3(-28.0, 0.0, 11.5),
+			Vector3(28.0, 0.0, -11.5),
+			Vector3(-37.0, 0.0, -34.0),
+			Vector3(37.0, 0.0, 34.0),
+		]
+	elif layout_variant == &"coastal_rig":
+		explosive_barrel_spawn_points = [
+			Vector3(-25.0, 0.0, -24.2),
+			Vector3(-23.6, 0.0, -24.2),
+			Vector3(25.0, 0.0, 24.2),
+			Vector3(23.6, 0.0, 24.2),
+			Vector3(-11.5, 0.0, -24.5),
+			Vector3(11.5, 0.0, 24.5),
+			Vector3(-36.5, 0.0, 33.5),
+			Vector3(36.5, 0.0, -33.5),
+		]
+	else:
+		explosive_barrel_spawn_points = [
+			Vector3(-11.5, 0.0, -25.0),
+			Vector3(-12.9, 0.0, -25.4),
+			Vector3(11.5, 0.0, 25.0),
+			Vector3(12.9, 0.0, 25.4),
+			Vector3(-25.5, 0.0, 11.5),
+			Vector3(25.5, 0.0, -11.5),
+			Vector3(-37.0, 0.0, -34.0),
+			Vector3(37.0, 0.0, 34.0),
+		]
 
 
 func _build_outer_landscape(is_canyon: bool) -> void:
@@ -1410,8 +1799,8 @@ func _build_outer_landscape(is_canyon: bool) -> void:
 		var count: int = 20 if ring_idx == 0 else 24
 		var extra_min: float = 20.0 if ring_idx == 0 else 44.0
 		var extra_max: float = 34.0 if ring_idx == 0 else 82.0
-		var min_h: float = 16.0 if ring_idx == 0 else 26.0
-		var max_h: float = 24.0 if ring_idx == 0 else 40.0
+		var min_h: float = 20.0 if ring_idx == 0 else 38.0
+		var max_h: float = 30.0 if ring_idx == 0 else 64.0
 		for i: int in range(count):
 			var ang: float = (TAU * float(i) / float(count)) + rng.randf_range(-0.08, 0.08)
 			var sq_factor: float = maxf(0.70, maxf(absf(cos(ang)), absf(sin(ang))))
@@ -1561,7 +1950,12 @@ func _create_tactical_barricade(
 		var bar_path: String = "res://assets/models/environment/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf"
 		var model := AssetSwapHelper.attach_fitted_model(body, bar_path, fit_size, false, yaw, -box_size.y * 0.5)
 		if model != null:
-			AssetSwapHelper.apply_rim_or_tint_to_meshes(model, Color(0.50, 0.52, 0.55), 0.0)
+			AssetSwapHelper.apply_rim_or_tint_to_meshes(model, Color(0.58, 0.61, 0.65))
+			for node: Node in model.find_children("*", "MeshInstance3D", true, false):
+				var concrete := (node as MeshInstance3D).material_override as StandardMaterial3D
+				if concrete != null:
+					concrete.roughness = 0.87
+					concrete.metallic = 0.0
 			main_mesh.visible = false
 			base_mesh.visible = false
 			cap_mesh.visible = false
@@ -1741,16 +2135,122 @@ func _create_perimeter_beacon(pos: Vector3) -> void:
 
 func _create_spawn_beacon(pos: Vector3, ring_mat: Material) -> void:
 	var holder := Node3D.new()
+	holder.name = "SpawnPortalEntry_%d_%d" % [roundi(pos.x), roundi(pos.z)]
 	holder.position = Vector3(pos.x, 0.0, pos.z)
+	var outward := Vector3(pos.x, 0.0, pos.z)
+	if outward.length_squared() > 0.01:
+		outward = outward.normalized()
+	else:
+		outward = Vector3.FORWARD
+	var yaw: float = atan2(-outward.x, -outward.z)
+	holder.rotation.y = yaw
+	holder.add_to_group(&"spawn_portal_entries")
 
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 2.2
-	torus.outer_radius = 2.65
-	ring.mesh = torus
-	ring.position = Vector3(0.0, 0.12, 0.0)
-	ring.material_override = ring_mat
-	holder.add_child(ring)
+	# Grade tática rente ao solo na saída da comporta (sem anel grosso de torus e sem bloquear NavMesh)
+	var threshold := MeshInstance3D.new()
+	var th_m := BoxMesh.new()
+	th_m.size = Vector3(4.5, 0.04, 2.2)
+	threshold.mesh = th_m
+	threshold.position = Vector3(0.0, 0.02, -0.75)
+	var pit_mat := StandardMaterial3D.new()
+	pit_mat.albedo_color = Color(0.07, 0.075, 0.085)
+	pit_mat.roughness = 0.82
+	pit_mat.metallic = 0.45
+	threshold.material_override = pit_mat
+	holder.add_child(threshold)
+
+	# Portal/boca de túnel blindado PBR realista recuado atrás do ponto de spawn (nunca obstrui NavMesh)
+	if not DisplayServer.get_name().to_lower().contains("headless"):
+		var frame_mat: StandardMaterial3D = AssetSwapHelper.create_pbr_texture_material(
+			"res://assets/textures/pbr/brushed_concrete_03",
+			"brushed_concrete_03",
+			Color(0.24, 0.25, 0.28),
+			0.28,
+			0.74,
+			Vector3(0.45, 0.45, 0.45)
+		)
+		var steel_mat: StandardMaterial3D = AssetSwapHelper.create_pbr_texture_material(
+			"res://assets/textures/pbr/metal_plate_02",
+			"metal_plate_02",
+			Color(0.17, 0.19, 0.22),
+			0.82,
+			0.36,
+			Vector3(0.8, 0.8, 0.8)
+		)
+		var cavity_mat := StandardMaterial3D.new()
+		cavity_mat.albedo_color = Color(0.025, 0.026, 0.032)
+		cavity_mat.roughness = 0.96
+		cavity_mat.metallic = 0.12
+
+		var arch_root := Node3D.new()
+		arch_root.name = "BreachTunnelArch"
+		arch_root.position = Vector3(0.0, 0.0, -2.55)
+		holder.add_child(arch_root)
+
+		# Cavidade escura do túnel + parede blindada de fundo (elimina vazamento de céu através do arco)
+		var back_wall := MeshInstance3D.new()
+		back_wall.mesh = BoxMesh.new()
+		(back_wall.mesh as BoxMesh).size = Vector3(4.9, 3.35, 0.35)
+		back_wall.position = Vector3(0.0, 1.67, -1.65)
+		back_wall.material_override = cavity_mat
+		arch_root.add_child(back_wall)
+
+		var ceiling := MeshInstance3D.new()
+		ceiling.mesh = BoxMesh.new()
+		(ceiling.mesh as BoxMesh).size = Vector3(5.6, 0.42, 2.25)
+		ceiling.position = Vector3(0.0, 3.42, -0.65)
+		ceiling.material_override = frame_mat
+		arch_root.add_child(ceiling)
+
+		# Comporta hidráulica parcialmente erguida no topo da boca do túnel
+		var shutter := MeshInstance3D.new()
+		shutter.mesh = FPSViewmodelBuilder.make_beveled_box_mesh(Vector3(4.45, 0.92, 0.28), 0.05)
+		shutter.position = Vector3(0.0, 2.74, -0.22)
+		shutter.material_override = steel_mat
+		arch_root.add_child(shutter)
+
+		var pillar_m: ArrayMesh = FPSViewmodelBuilder.make_beveled_box_mesh(Vector3(1.05, 3.55, 2.15), 0.12)
+		var buttress_m: ArrayMesh = FPSViewmodelBuilder.make_beveled_box_mesh(Vector3(0.62, 2.55, 1.45), 0.09)
+		for side_s: float in [-1.0, 1.0]:
+			var pil := MeshInstance3D.new()
+			pil.mesh = pillar_m
+			pil.position = Vector3(side_s * 2.65, 1.77, -0.45)
+			pil.material_override = frame_mat
+			arch_root.add_child(pil)
+
+			var butt := MeshInstance3D.new()
+			butt.mesh = buttress_m
+			butt.position = Vector3(side_s * 3.25, 1.18, -0.55)
+			butt.rotation.z = side_s * 0.16
+			butt.material_override = steel_mat
+			arch_root.add_child(butt)
+
+			# Rochas/detritos PBR realistas flanqueando e integrando a boca do túnel ao terreno
+			var rock_h := Node3D.new()
+			rock_h.position = Vector3(side_s * 3.95, 0.0, 0.15)
+			arch_root.add_child(rock_h)
+			AssetSwapHelper.attach_fitted_model(
+				rock_h,
+				"res://assets/models/nature/rock_07/rock_07_1k.gltf",
+				Vector3(2.4, 1.85, 2.2),
+				true,
+				side_s * 0.8,
+				0.0
+			)
+
+		var lintel := MeshInstance3D.new()
+		lintel.mesh = FPSViewmodelBuilder.make_beveled_box_mesh(Vector3(6.8, 0.92, 2.35), 0.14)
+		lintel.position = Vector3(0.0, 3.72, -0.45)
+		lintel.material_override = steel_mat
+		arch_root.add_child(lintel)
+
+		# Faixas luminosas discretas de alerta embutidas sob a viga (sem OmniLight3D)
+		for side_s: float in [-1.0, 1.0]:
+			var beacon_lamp := MeshInstance3D.new()
+			beacon_lamp.mesh = FPSViewmodelBuilder.make_beveled_box_mesh(Vector3(1.15, 0.10, 0.14), 0.025)
+			beacon_lamp.position = Vector3(side_s * 1.45, 3.36, 0.68)
+			beacon_lamp.material_override = ring_mat
+			arch_root.add_child(beacon_lamp)
 
 	geometry_root.add_child(holder)
 
@@ -1780,8 +2280,7 @@ func _spawn_common_pads_and_beacons(led_color: Color) -> void:
 	pad_mat_led.emission_enabled = true
 	pad_mat_led.emission = led_color
 	pad_mat_led.emission_energy_multiplier = 1.9
-	var pad_mat_hazard := ShaderMaterial.new()
-	pad_mat_hazard.shader = HAZARD_SHADER
+	var pad_mat_hazard: ShaderMaterial = HAZARD_MATERIAL
 	for i: int in range(turret_pad_positions.size()):
 		_create_turret_pad(i + 1, turret_pad_positions[i], pad_mat_outer, pad_mat_hazard, pad_mat_led)
 
@@ -1853,32 +2352,92 @@ func _apply_biome_atmosphere(variant_id: StringName) -> void:
 		return
 	var env: Environment = world_environment.environment if world_environment != null else null
 	if env != null:
+		env.background_mode = Environment.BG_SKY
+		env.sky = _outdoor_sky
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_sky_contribution = 1.0
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
 		env.fog_enabled = true
+		env.background_energy_multiplier = 0.57 if variant_id == &"outpost_alpha" else 1.0
+		env.glow_intensity = 0.27
+		env.glow_bloom = 0.09
+		env.glow_hdr_threshold = 1.23
+		env.ssao_intensity = 1.35
 		match variant_id:
 			&"coastal_rig":
 				env.ambient_light_color = Color(0.56, 0.78, 0.92)
 				env.ambient_light_energy = 0.62
 				env.fog_light_color = Color(0.14, 0.34, 0.48)
-				env.fog_density = 0.0030
-				env.tonemap_exposure = 1.12
+				env.fog_density = 0.0060
+				env.tonemap_exposure = 1.03
+			BunkerWoods.MAP_ID:
+				var sky_material := ProceduralSkyMaterial.new()
+				sky_material.sky_top_color = Color(0.22, 0.32, 0.41)
+				sky_material.sky_horizon_color = Color(0.70, 0.74, 0.68)
+				sky_material.ground_horizon_color = Color(0.38, 0.44, 0.36)
+				sky_material.ground_bottom_color = Color(0.10, 0.15, 0.10)
+				var woods_sky := Sky.new()
+				woods_sky.sky_material = sky_material
+				env.sky = woods_sky
+				env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+				env.ambient_light_sky_contribution = 0.0
+				env.ambient_light_color = Color(0.63, 0.70, 0.64)
+				env.ambient_light_energy = 0.33
+				env.fog_light_color = Color(0.52, 0.59, 0.53)
+				env.fog_density = 0.0025
+				env.tonemap_exposure = 1.05
 			&"dense_forest":
 				env.ambient_light_color = Color(0.45, 0.66, 0.50)
-				env.ambient_light_energy = 0.56
+				env.ambient_light_energy = 0.33
 				env.fog_light_color = Color(0.08, 0.18, 0.12)
 				env.fog_density = 0.0046
-				env.tonemap_exposure = 1.02
+				env.tonemap_exposure = 0.91
+				env.background_energy_multiplier = 0.76
 			&"canyon_depot":
 				env.ambient_light_color = Color(0.76, 0.58, 0.44)
 				env.ambient_light_energy = 0.55
 				env.fog_light_color = Color(0.22, 0.15, 0.12)
-				env.fog_density = 0.0034
+				env.fog_density = 0.0050
 				env.tonemap_exposure = 1.08
 			&"lava_caldera":
 				env.ambient_light_color = Color(0.72, 0.32, 0.20)
 				env.ambient_light_energy = 0.48
 				env.fog_light_color = Color(0.24, 0.08, 0.05)
-				env.fog_density = 0.0048
+				env.fog_density = 0.0058
 				env.tonemap_exposure = 1.06
+			&"outpost_alpha":
+				env.ambient_light_color = Color(0.47, 0.55, 0.69)
+				env.ambient_light_energy = 0.45
+				env.fog_light_color = Color(0.17, 0.18, 0.24)
+				env.fog_density = 0.0046
+				env.tonemap_exposure = 0.99
+			&"frontier_valley":
+				env.ambient_light_color = Color(0.74, 0.64, 0.52)
+				env.ambient_light_energy = 0.56
+				env.fog_light_color = Color(0.26, 0.22, 0.18)
+				env.fog_density = 0.0038
+				env.tonemap_exposure = 1.04
+				env.background_energy_multiplier = 0.92
+			CircularLaboratoryBuilder.MAP_ID, ExpeditionLaboratory.MAP_ID:
+				env.background_mode = Environment.BG_COLOR
+				env.background_color = Color(0.055, 0.082, 0.105)
+				env.background_energy_multiplier = 1.0
+				env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+				env.ambient_light_sky_contribution = 0.0
+				env.ambient_light_color = Color(0.74, 0.81, 0.90)
+				env.ambient_light_energy = 0.46 if variant_id == ExpeditionLaboratory.MAP_ID else 0.64
+				env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+				env.sky = CircularLaboratoryBuilder.build_reflection_sky(_outdoor_sky)
+				env.fog_enabled = false
+				env.tonemap_exposure = 1.12
+				env.ssao_intensity = 0.83
+			&"subterranean_bunker":
+				env.ambient_light_color = Color(0.56, 0.68, 0.82)
+				env.ambient_light_energy = 0.88
+				env.fog_light_color = Color(0.09, 0.14, 0.20)
+				env.fog_density = 0.0044
+				env.tonemap_exposure = 1.08
+				env.background_energy_multiplier = 0.34
 			_:
 				env.ambient_light_color = Color(0.40, 0.49, 0.64)
 				env.ambient_light_energy = 0.42
@@ -1887,16 +2446,35 @@ func _apply_biome_atmosphere(variant_id: StringName) -> void:
 				env.tonemap_exposure = 1.06
 
 	if main_sun_light != null:
+		main_sun_light.shadow_enabled = variant_id not in [CircularLaboratoryBuilder.MAP_ID, ExpeditionLaboratory.MAP_ID]
 		match variant_id:
 			&"coastal_rig":
 				main_sun_light.light_color = Color(0.95, 0.98, 1.0)
-				main_sun_light.light_energy = 1.80
+				main_sun_light.light_energy = 1.37
+			BunkerWoods.MAP_ID:
+				main_sun_light.light_color = Color(1.0, 0.92, 0.73)
+				main_sun_light.light_energy = 1.46
 			&"dense_forest":
 				main_sun_light.light_color = Color(0.84, 0.96, 0.78)
-				main_sun_light.light_energy = 1.48
+				main_sun_light.light_energy = 1.16
+			&"canyon_depot":
+				main_sun_light.light_color = Color(1.0, 0.76, 0.54)
+				main_sun_light.light_energy = 1.62
 			&"lava_caldera":
 				main_sun_light.light_color = Color(1.0, 0.64, 0.36)
 				main_sun_light.light_energy = 1.55
+			&"outpost_alpha":
+				main_sun_light.light_color = Color(1.0, 0.79, 0.56)
+				main_sun_light.light_energy = 1.26
+			&"frontier_valley":
+				main_sun_light.light_color = Color(1.0, 0.84, 0.64)
+				main_sun_light.light_energy = 1.54
+			CircularLaboratoryBuilder.MAP_ID, ExpeditionLaboratory.MAP_ID:
+				main_sun_light.light_color = Color(0.90, 0.93, 0.99)
+				main_sun_light.light_energy = 0.15 if variant_id == ExpeditionLaboratory.MAP_ID else 0.38
+			&"subterranean_bunker":
+				main_sun_light.light_color = Color(0.86, 0.93, 1.0)
+				main_sun_light.light_energy = 1.28
 			_:
 				main_sun_light.light_color = Color(1.0, 0.76, 0.50)
 				main_sun_light.light_energy = 1.95
@@ -1906,15 +2484,103 @@ func _apply_biome_atmosphere(variant_id: StringName) -> void:
 			&"coastal_rig":
 				fill_light.light_color = Color(0.24, 0.68, 0.88)
 				fill_light.light_energy = 0.52
+			BunkerWoods.MAP_ID:
+				fill_light.light_color = Color(0.51, 0.62, 0.55)
+				fill_light.light_energy = 0.08
 			&"dense_forest":
 				fill_light.light_color = Color(0.24, 0.54, 0.36)
 				fill_light.light_energy = 0.48
 			&"lava_caldera":
-				fill_light.light_color = Color(0.95, 0.32, 0.12)
-				fill_light.light_energy = 0.56
+				fill_light.light_color = Color(0.22, 0.54, 0.71)
+				fill_light.light_energy = 0.43
+			&"outpost_alpha":
+				fill_light.light_color = Color(0.38, 0.52, 0.73)
+				fill_light.light_energy = 0.47
+			&"frontier_valley":
+				fill_light.light_color = Color(0.42, 0.56, 0.74)
+				fill_light.light_energy = 0.48
+			CircularLaboratoryBuilder.MAP_ID, ExpeditionLaboratory.MAP_ID:
+				fill_light.light_color = Color(0.65, 0.78, 0.89)
+				fill_light.light_energy = 0.13 if variant_id == ExpeditionLaboratory.MAP_ID else 0.22
+			&"subterranean_bunker":
+				fill_light.light_color = Color(0.30, 0.58, 0.82)
+				fill_light.light_energy = 0.58
 			_:
 				fill_light.light_color = Color(0.32, 0.48, 0.72)
 				fill_light.light_energy = 0.42
+
+
+func _create_channel_crossings(liquid_width: float, material: Material, accent: Material, volcanic: bool) -> void:
+	var height: float = 1.8
+	var width: float = 3.6
+	var span: float = liquid_width + 1.25
+	var run: float = 4.8
+	var depth: float = 0.30
+	var slope_length: float = Vector2(run, height).length()
+	var angle: float = atan2(height, run)
+	var kit: Node3D = null
+	var rendered: bool = not DisplayServer.get_name().to_lower().contains("headless")
+	if rendered:
+		kit = (load(FIRE_ESCAPE_MODEL) as PackedScene).instantiate() as Node3D
+
+	for sign_side: float in [-1.0, 1.0]:
+		var bridge := Node3D.new()
+		bridge.name = "ChannelBridgeNW" if sign_side < 0.0 else "ChannelBridgeSE"
+		# O recuo oceânico preserva as células das bases interiores junto ao canal.
+		bridge.position = Vector3(sign_side * 17.0, 0.0, sign_side * 17.0) if volcanic else Vector3(sign_side * 21.35, 0.0, sign_side * 20.0)
+		bridge.rotation.y = PI * 0.5
+		geometry_root.add_child(bridge)
+		var span_size := Vector3(width, depth, span)
+		var deck := _add_fortress_collider(bridge, "Span", Vector3.UP * (height - depth * 0.5), span_size)
+		var footprint := Vector2(span + 2.0 * run, width)
+		var center_xz := Vector2(bridge.position.x, bridge.position.z)
+		static_obstacle_rects.append(Rect2(center_xz - footprint * 0.5, footprint))
+		for end_side: float in [-1.0, 1.0]:
+			var slope: float = end_side * angle
+			var upper_center := Vector3(0.0, height * 0.5, end_side * (span + run) * 0.5)
+			var normal := Vector3(0.0, cos(slope), sin(slope))
+			var ramp := _add_fortress_collider(bridge, "RampWest" if end_side < 0.0 else "RampEast",
+				upper_center - normal * depth * 0.5, Vector3(width, depth, slope_length + 0.10),
+				LAYER_WORLD_STATIC, slope)
+			var pier_size := Vector3(width, height - depth, 0.55)
+			var pier := _add_fortress_collider(bridge, "PierWest" if end_side < 0.0 else "PierEast",
+				Vector3(0.0, pier_size.y * 0.5, end_side * (span * 0.5 - 0.35)), pier_size)
+			if rendered:
+				_add_fortress_surface(ramp, Vector3(width, depth, slope_length + 0.04), 0.0, material)
+				_add_walkway_edges(ramp, width, slope_length, depth * 0.5 + 0.018)
+				_add_fortress_surface(pier, pier_size, 0.0, material)
+				if volcanic:
+					AssetSwapHelper.attach_fitted_model(pier,
+						"res://assets/models/nature/moon_rock_01/moon_rock_01_1k.gltf",
+						pier_size, false, 0.0, -pier_size.y * 0.5)
+
+		for rail_side: float in [-1.0, 1.0]:
+			var rail := _add_fortress_collider(bridge, "RailNorth" if rail_side < 0.0 else "RailSouth",
+				Vector3(rail_side * (width * 0.5 - 0.06), height + 0.46, 0.0),
+				Vector3(0.14, 0.92, span - 0.18), LAYER_COVER)
+			if rendered:
+				for segment: float in [-1.0, 1.0]:
+					_place_fortress_mesh(rail, kit, "modular_fire_escape_railing_middle",
+						Vector3(span * 0.5 - 0.10, 0.92, 0.14),
+						Vector3(0.0, 0.46, segment * span * 0.25), rail_side * PI * 0.5)
+				_add_fortress_surface(rail, Vector3(0.045, 0.035, span - 0.18), 0.46, accent)
+
+		if rendered:
+			_add_fortress_surface(deck, Vector3(width, depth - 0.05, span), -0.025, material)
+			_add_walkway_edges(deck, width, span, depth * 0.5 + 0.018)
+			for segment: float in [-1.0, 1.0]:
+				for side: float in [-1.0, 1.0]:
+					_place_fortress_mesh(deck, kit, "modular_fire_escape_platform_middle",
+						Vector3(span * 0.5 - 0.02, depth, width * 0.5),
+						Vector3(side * width * 0.25, depth * 0.5, segment * span * 0.25), PI * 0.5)
+			if not volcanic:
+				var line := Node3D.new()
+				line.position = Vector3(-width * 0.5, -0.03, 0.0)
+				deck.add_child(line)
+				AssetSwapHelper.attach_fitted_model(line, INDUSTRIAL_PIPES_MODEL,
+					Vector3(span * 0.62, 0.49, 0.27), false, PI * 0.5, -0.34)
+	if rendered:
+		kit.free()
 
 
 func _build_coastal_rig_geometry() -> void:
@@ -1959,14 +2625,15 @@ func _build_coastal_rig_geometry() -> void:
 		"res://assets/textures/pbr/blue_metal_plate",
 		"blue_metal_plate",
 		Color(0.48, 0.62, 0.72),
-		0.45,
-		0.52,
+		0.40,
+		0.75,
 		Vector3(0.18, 0.18, 0.18)
 	)
+	rig_ground.roughness_texture = null
+	rig_ground.normal_scale = 0.63
 	_create_ground_body(rig_ground, Vector3(108.0, 1.0, 108.0))
 
-	var wall_mat := ShaderMaterial.new()
-	wall_mat.shader = HAZARD_SHADER
+	var wall_mat: ShaderMaterial = HAZARD_MATERIAL
 	_create_wall_segment("WallNorth", Vector3(0.0, 1.6, -52.5), Vector3(106.0, 3.2, 1.5), wall_mat)
 	_create_wall_segment("WallSouth", Vector3(0.0, 1.6, 52.5), Vector3(106.0, 3.2, 1.5), wall_mat)
 	_create_wall_segment("WallWest", Vector3(-52.5, 1.6, 0.0), Vector3(1.5, 3.2, 106.0), wall_mat)
@@ -2043,6 +2710,7 @@ func _build_coastal_rig_geometry() -> void:
 		_create_tactical_barricade(cov["name"], cov["pos"], cov["size"], wall_mat, cov_accent)
 
 	_spawn_common_pads_and_beacons(Color(0.20, 0.92, 1.0))
+	_create_coastal_crossings(cov_accent)
 	_build_central_octagonal_plaza()
 	_add_scifi_landmark_props(false)
 	_add_outpost_architectural_details()
@@ -2059,6 +2727,16 @@ func _build_coastal_rig_geometry() -> void:
 		Vector2(14.0, 22.0),
 		3104
 	)
+
+
+func _create_coastal_crossings(accent: Material) -> void:
+	var plated_steel := AssetSwapHelper.create_pbr_texture_material(
+		"res://assets/textures/pbr/blue_metal_plate", "blue_metal_plate",
+		Color(0.62, 0.75, 0.80), 0.52, 0.80, Vector3.ONE * 0.47
+	)
+	plated_steel.roughness_texture = null
+	_create_channel_crossings(10.0, plated_steel, accent, false)
+	# Barris explosivos da Plataforma Costeira agora são entidades físicas reais em _populate_explosive_barrel_points()
 
 
 func _build_dense_forest_geometry() -> void:
@@ -2120,8 +2798,7 @@ func _build_dense_forest_geometry() -> void:
 				forest_ground.set_shader_parameter(prefix_u + "_rough", r_t)
 	_create_ground_body(forest_ground, Vector3(112.0, 1.0, 112.0))
 
-	var wall_mat := ShaderMaterial.new()
-	wall_mat.shader = HAZARD_SHADER
+	var wall_mat: ShaderMaterial = HAZARD_MATERIAL
 	_create_wall_segment("WallNorth", Vector3(0.0, 1.6, -54.5), Vector3(110.0, 3.2, 1.5), wall_mat)
 	_create_wall_segment("WallSouth", Vector3(0.0, 1.6, 54.5), Vector3(110.0, 3.2, 1.5), wall_mat)
 	_create_wall_segment("WallWest", Vector3(-54.5, 1.6, 0.0), Vector3(1.5, 3.2, 110.0), wall_mat)
@@ -2154,7 +2831,8 @@ func _build_dense_forest_geometry() -> void:
 		var g: Dictionary = grove_specs[g_idx]
 		_create_forest_grove(g["name"], g["pos"], g["size"], mossy_mat, g_idx)
 
-	# Sub-bosque decorativo (samambaias, arbustos e troncos sem bloquear pads)
+	_add_forest_clearings()
+	# Sub-bosque decorativo, com samambaias e arbustos fora das bases de construção.
 	if not DisplayServer.get_name().to_lower().contains("headless"):
 		for f_pos: Vector3 in [
 			Vector3(-12.0, 0.0, -28.0), Vector3(12.0, 0.0, 28.0),
@@ -2171,18 +2849,6 @@ func _build_dense_forest_geometry() -> void:
 				Vector3(2.4, 1.3, 2.4),
 				true,
 				f_pos.x * 0.3,
-				0.0
-			)
-		for log_pos: Vector3 in [Vector3(-31.0, 0.0, -34.0), Vector3(31.0, 0.0, 34.0)]:
-			var l_holder := Node3D.new()
-			l_holder.position = log_pos
-			geometry_root.add_child(l_holder)
-			AssetSwapHelper.attach_fitted_model(
-				l_holder,
-				"res://assets/models/nature/dead_tree_trunk/dead_tree_trunk_1k.gltf",
-				Vector3(4.2, 1.2, 1.5),
-				true,
-				0.65,
 				0.0
 			)
 
@@ -2231,6 +2897,74 @@ func _build_dense_forest_geometry() -> void:
 			outer_f.add_child(qh)
 			var mpath := "res://assets/models/nature/quiver_tree_01/quiver_tree_01_1k.gltf" if j % 2 == 0 else "res://assets/models/nature/shrub_01/shrub_01_1k.gltf"
 			AssetSwapHelper.attach_fitted_model(qh, mpath, Vector3(7.0, 8.2, 7.0), true, ang, 0.0)
+		_optimize_forest_horizon(outer_f)
+
+
+func _optimize_forest_horizon(horizon: Node3D) -> void:
+	for child: Node in horizon.get_children():
+		# A malha do chão fica diretamente no horizonte. Só a vegetação externa usa esse ajuste.
+		if child is MeshInstance3D:
+			continue
+		for node: Node in child.find_children("*", "MeshInstance3D", true, false):
+			var foliage := node as MeshInstance3D
+			foliage.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			foliage.lod_bias = 0.65
+
+
+func _add_forest_clearings() -> void:
+	var rendered: bool = not DisplayServer.get_name().to_lower().contains("headless")
+	var fort: Node3D = null
+	var pine: Node3D = null
+	if rendered:
+		fort = (load(FORT_MODEL) as PackedScene).instantiate() as Node3D
+		pine = (load(FOREST_CANOPY_MODEL) as PackedScene).instantiate() as Node3D
+	for side: float in [-1.0, 1.0]:
+		var clearing := Node3D.new()
+		clearing.name = "ForestClearingNW" if side < 0.0 else "ForestClearingSE"
+		clearing.position = Vector3(side * 14.5, 0.0, side * 22.0)
+		clearing.rotation.y = PI if side > 0.0 else 0.0
+		geometry_root.add_child(clearing)
+		var wall_size := Vector3(1.35, 2.45, 5.7)
+		var wall := _add_fortress_collider(clearing, "BunkerWall", Vector3.UP * wall_size.y * 0.5, wall_size, LAYER_COVER)
+		_register_clearance_footprint(wall, wall_size)
+		var wing_size := Vector3(2.55, 1.20, 0.95)
+		var wing := _add_fortress_collider(clearing, "BunkerWing",
+			Vector3(1.90, wing_size.y * 0.5, -2.36), wing_size, LAYER_COVER)
+		_register_clearance_footprint(wing, wing_size)
+		var log_size := Vector3(4.2, 0.92, 0.76)
+		var trunk := _add_fortress_collider(clearing, "FallenTrunk",
+			Vector3(-3.5, log_size.y * 0.5, 4.8), log_size, LAYER_COVER)
+		_register_clearance_footprint(trunk, log_size)
+		if rendered:
+			_place_fortress_mesh(wall, fort, "modular_fort_01_wall_thick_straight_01",
+				wall_size, Vector3.UP * wall_size.y * 0.5)
+			_place_fortress_mesh(wing, fort, "modular_fort_01_wall_thick_end_01",
+				Vector3(wing_size.z, wing_size.y, wing_size.x), Vector3.UP * wing_size.y * 0.5, PI * 0.5)
+			AssetSwapHelper.attach_fitted_model(trunk,
+				"res://assets/models/nature/dead_tree_trunk/dead_tree_trunk_1k.gltf", log_size,
+				false, 0.0, -log_size.y * 0.5)
+
+		for i: int in range(3):
+			var local := Vector3(-3.8 - float(i % 2) * 2.7, 0.0, -5.2 + float(i) * 2.45)
+			var stem_size := Vector3(0.62, 4.0, 0.62)
+			var stem := _add_fortress_collider(clearing, "CanopyTrunk%d" % i,
+				local + Vector3.UP * stem_size.y * 0.5, stem_size, LAYER_COVER)
+			_register_clearance_footprint(stem, stem_size)
+			if rendered:
+				var tree_height: float = 9.5 + float(i % 2) * 1.45
+				var tree_name: String = ["pine_sapling_small_a", "pine_sapling_small_b", "pine_sapling_small_c"][i]
+				_place_fortress_mesh(stem, pine, tree_name,
+					Vector3(4.8, tree_height, 4.8), Vector3.UP * (tree_height - stem_size.y * 0.5), float(i) * 1.4)
+		_add_biome_drift(clearing.global_position + Vector3.UP * 1.6, Color(0.70, 0.79, 0.41, 0.34), 0.12)
+	if rendered:
+		fort.free()
+		pine.free()
+
+
+func _register_clearance_footprint(body: StaticBody3D, size: Vector3) -> void:
+	var center := Vector2(body.global_position.x, body.global_position.z)
+	var dimensions := Vector2(size.x, size.z)
+	static_obstacle_rects.append(Rect2(center - dimensions * 0.5, dimensions))
 
 
 func _create_forest_grove(grove_name: String, ground_pos: Vector3, footprint: Vector2, rock_mat: Material, idx: int) -> void:
@@ -2324,8 +3058,7 @@ func _build_lava_caldera_geometry() -> void:
 	)
 	_create_ground_body(basalt_ground, Vector3(112.0, 1.0, 112.0))
 
-	var wall_mat := ShaderMaterial.new()
-	wall_mat.shader = HAZARD_SHADER
+	var wall_mat: ShaderMaterial = HAZARD_MATERIAL
 	_create_wall_segment("WallNorth", Vector3(0.0, 1.6, -54.5), Vector3(110.0, 3.2, 1.5), wall_mat)
 	_create_wall_segment("WallSouth", Vector3(0.0, 1.6, 54.5), Vector3(110.0, 3.2, 1.5), wall_mat)
 	_create_wall_segment("WallWest", Vector3(-54.5, 1.6, 0.0), Vector3(1.5, 3.2, 110.0), wall_mat)
@@ -2388,6 +3121,18 @@ func _build_lava_caldera_geometry() -> void:
 		_create_tactical_barricade(cov["name"], cov["pos"], cov["size"], wall_mat, cov_accent)
 
 	_spawn_common_pads_and_beacons(Color(1.0, 0.45, 0.14))
+	var thermal_steel := AssetSwapHelper.create_pbr_texture_material(
+		"res://assets/textures/pbr/metal_plate_02", "metal_plate_02",
+		Color(0.49, 0.48, 0.49), 0.38, 0.85, Vector3.ONE * 0.54
+	)
+	var cold_trim := StandardMaterial3D.new()
+	cold_trim.albedo_color = Color(0.10, 0.52, 0.65)
+	cold_trim.emission_enabled = true
+	cold_trim.emission = Color(0.08, 0.57, 0.85)
+	cold_trim.emission_energy_multiplier = 0.95
+	_create_channel_crossings(7.0, thermal_steel, cold_trim, true)
+	_add_biome_drift(Vector3(-19.0, 2.1, 20.0), Color(0.30, 0.26, 0.26, 0.24), 0.30, true)
+	_add_biome_drift(Vector3(19.0, 2.1, -20.0), Color(1.0, 0.42, 0.16, 0.38), 0.12, true)
 	_build_central_octagonal_plaza()
 	_add_scifi_landmark_props(false)
 	_add_outpost_architectural_details()
@@ -2410,8 +3155,18 @@ func _build_lava_caldera_geometry() -> void:
 func _configure_and_bake_navigation() -> void:
 	var nav_mesh := NavigationMesh.new()
 	nav_mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
-	nav_mesh.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_GROUPS_WITH_CHILDREN
-	nav_mesh.geometry_source_group_name = &"navigation_source"
+	# A região lê apenas sua própria arena, inclusive quando outra fase está montada em paralelo.
+	nav_mesh.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_ROOT_NODE_CHILDREN
+	if layout_variant in [CircularLaboratoryBuilder.MAP_ID, ExpeditionLaboratory.MAP_ID, BunkerWoods.MAP_ID]:
+		var solid_geometry := StringName("MapStatic_%d" % get_instance_id())
+		for body: Node in geometry_root.find_children("*", "StaticBody3D", true, false):
+			if body is AnimatableBody3D or body.is_in_group(&"woods_nonwalkable_roof"):
+				continue
+			if layout_variant == ExpeditionLaboratory.MAP_ID and String(body.name).begins_with("Ceiling_"):
+				continue
+			body.add_to_group(solid_geometry)
+		nav_mesh.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_GROUPS_EXPLICIT
+		nav_mesh.geometry_source_group_name = solid_geometry
 	nav_mesh.geometry_collision_mask = 1 | 2
 	nav_mesh.agent_radius = 0.75
 	nav_mesh.agent_height = 2.0

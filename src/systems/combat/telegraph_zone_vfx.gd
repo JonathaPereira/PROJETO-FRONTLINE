@@ -5,12 +5,16 @@ extends Node3D
 
 var _duration: float = 1.6
 var _elapsed: float = 0.0
+var _tint: Color
 var _radius: float = 4.2
 var _inner_disc: MeshInstance3D = null
+var _leap: bool = false
 
 
-func setup(center_pos: Vector3, radius: float, duration: float) -> void:
-	global_position = Vector3(center_pos.x, 0.06, center_pos.z)
+func setup(center_pos: Vector3, radius: float, duration: float, tint: Color = Color(1.0, 0.28, 0.16), leap: bool = false) -> void:
+	global_position = center_pos + Vector3.UP * 0.065
+	_tint = tint
+	_leap = leap
 	_radius = radius
 	_duration = maxf(0.15, duration)
 	if DisplayServer.get_name().to_lower().contains("headless"):
@@ -21,12 +25,16 @@ func setup(center_pos: Vector3, radius: float, duration: float) -> void:
 func _build_meshes() -> void:
 	var outer_ring := MeshInstance3D.new()
 	var torus := TorusMesh.new()
-	torus.inner_radius = maxf(0.2, _radius - 0.16)
+	torus.inner_radius = maxf(0.2, _radius - (0.075 if _leap else 0.16))
 	torus.outer_radius = _radius
+	if _leap:
+		torus.rings = 32
+		torus.ring_segments = 8
 	outer_ring.mesh = torus
+	outer_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_mat.albedo_color = Color(1.0, 0.20, 0.16, 0.92)
+	ring_mat.albedo_color = Color(_tint, 0.92)
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	outer_ring.material_override = ring_mat
 	add_child(outer_ring)
@@ -37,10 +45,11 @@ func _build_meshes() -> void:
 	cyl.bottom_radius = _radius
 	cyl.height = 0.04
 	_inner_disc.mesh = cyl
+	_inner_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_inner_disc.scale = Vector3(0.05, 1.0, 0.05)
 	var disc_mat := StandardMaterial3D.new()
 	disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	disc_mat.albedo_color = Color(1.0, 0.28, 0.12, 0.34)
+	disc_mat.albedo_color = Color(_tint, 0.18 if _leap else 0.28)
 	disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_inner_disc.material_override = disc_mat
 	add_child(_inner_disc)

@@ -7,6 +7,7 @@ const CELL_SIZE: float = 2.0
 const MIN_CORE_CLEARANCE: float = 6.5
 const MIN_SPAWN_CLEARANCE: float = 7.0
 
+var _circular_bounds: bool = false
 var _half_extent: float = 50.0
 var _grid_dim: int = 50
 var _astar: AStarGrid2D = AStarGrid2D.new()
@@ -17,9 +18,12 @@ var _structure_cells: Dictionary = {} # int (structure_uid) -> Array[Vector2i]
 func initialize(
 	static_obstacles: Array[Rect2],
 	core_pos: Vector3,
-	half_extent: float = 50.0
+	half_extent: float = 50.0,
+	circular_bounds: bool = false,
+	walkable_regions: Array[Rect2i] = []
 ) -> void:
 	_half_extent = maxf(20.0, half_extent)
+	_circular_bounds = circular_bounds
 	_grid_dim = maxi(10, int(round((_half_extent * 2.0) / CELL_SIZE)))
 	_static_cells.clear()
 	_structure_cells.clear()
@@ -31,6 +35,16 @@ func initialize(
 	_astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_EUCLIDEAN
 	_astar.default_estimate_heuristic = AStarGrid2D.HEURISTIC_EUCLIDEAN
 	_astar.update()
+
+	if not walkable_regions.is_empty():
+		for x: int in _grid_dim:
+			for z: int in _grid_dim:
+				var cell := Vector2i(x, z)
+				var world_pos: Vector3 = cell_to_world(cell)
+				var point := Vector2i(floori(world_pos.x), floori(world_pos.z))
+				if not walkable_regions.any(func(deck: Rect2i) -> bool: return deck.has_point(point)):
+					_astar.set_point_solid(cell, true)
+					_static_cells[cell] = true
 
 	for rect: Rect2 in static_obstacles:
 		var cells: Array[Vector2i] = _get_cells_for_rect(rect)
@@ -55,6 +69,9 @@ func can_place_structure(
 	var margin_x: float = _half_extent - maxf(footprint.x * 0.5, 2.0) - 1.0
 	var margin_z: float = _half_extent - maxf(footprint.y * 0.5, 2.0) - 1.0
 	if absf(world_pos.x) > margin_x or absf(world_pos.z) > margin_z:
+		return {"valid": false, "reason": &"out_of_bounds"}
+
+	if _circular_bounds and Vector2(world_pos.x, world_pos.z).length() + footprint.length() * 0.5 > _half_extent - 1.2:
 		return {"valid": false, "reason": &"out_of_bounds"}
 
 	# 2. Distância mínima do CORE

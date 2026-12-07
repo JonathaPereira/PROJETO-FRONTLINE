@@ -8,12 +8,20 @@ wave_index = 6
 is_boss_wave = false
 grants_card_reward = true
 enemy_entries = Array[Dictionary]([{
-"count": 10,
+"count": 8,
 "enemy_id": &"enemy_horde",
 "spawn_delay": 0.95
 }, {
-"count": 6,
+"count": 2,
+"enemy_id": &"enemy_saboteur",
+"spawn_delay": 0.95
+}, {
+"count": 4,
 "enemy_id": &"enemy_runner",
+"spawn_delay": 1.15
+}, {
+"count": 2,
+"enemy_id": &"enemy_leaper",
 "spawn_delay": 1.15
 }, {
 "count": 4,
@@ -26,4 +34,4 @@ enemy_entries = Array[Dictionary]([{
 }])
 preparation_duration = 30.0
 completion_scrap_bonus = 130
-player_count_multiplier_per_extra = 0.4
+player_count_multiplier_per_extra = 0.32

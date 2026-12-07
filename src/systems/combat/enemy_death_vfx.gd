@@ -24,6 +24,23 @@ func setup(world_pos: Vector3, enemy_id: StringName, local_player: PlayerSoldier
 	var blast_duration: float = 0.30
 
 	match enemy_id:
+		&"enemy_saboteur":
+			frag_count = 11
+			frag_color = Color(0.76, 0.44, 1.0)
+			blast_radius = 2.1
+			blast_color = Color(0.74, 0.37, 1.0, 0.65)
+		&"enemy_leaper":
+			frag_count = 9
+			frag_color = Color(1.0, 0.31, 0.12)
+			frag_speed_max = 12.0
+			blast_radius = 1.55
+			blast_color = Color(1.0, 0.28, 0.13, 0.66)
+		&"enemy_shieldbearer":
+			frag_count = 13
+			frag_size = 0.25
+			frag_color = Color(0.67, 0.78, 0.87)
+			blast_radius = 2.65
+			blast_color = Color(0.51, 0.73, 0.85, 0.59)
 		&"enemy_runner":
 			frag_count = 10
 			frag_color = Color(0.32, 1.0, 0.36)

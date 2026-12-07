@@ -16,6 +16,11 @@ const MOUSE_MOTION_THRESHOLD: float = 2.0
 var current_mode: InputMode = InputMode.KEYBOARD_MOUSE
 var active_joypad_device: int = 0
 var ui_modal_open: bool = false
+var weapon_wheel_open: bool = false
+
+
+func is_gameplay_input_blocked() -> bool:
+	return ui_modal_open or weapon_wheel_open
 
 
 func _input(event: InputEvent) -> void:

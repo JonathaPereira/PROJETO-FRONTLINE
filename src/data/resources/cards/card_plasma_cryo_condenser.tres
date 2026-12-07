@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="CardData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://src/data/schemas/stat_modifier_data.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("2_mod")
+target_domain = &"weapon"
+stat_key = &"damage_mult"
+operation = 1
+value = 0.20
+granted_tags = Array[StringName]([&"slow_on_hit", &"element_ice"])
+required_tags = Array[StringName]([])
+
+[resource]
+script = ExtResource("1_card")
+id = &"card_plasma_cryo_condenser"
+display_name = "Condensador Crio-Plasma"
+description = "Exclusiva do Rifle de Plasma: +20% de dano e projéteis criogênicos que congelam e desaceleram inimigos."
+category = 0
+rarity = 3
+weapon_filter = 1
+synergy_tags = Array[StringName]([&"weapon_plasma", &"element_ice"])
+required_tags = Array[StringName]([])
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1")])
+max_stacks = 1
+drop_weight = 0.44

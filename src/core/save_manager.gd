@@ -50,6 +50,14 @@ func _reset_defaults() -> void:
 			"aim_assist_enabled": true,
 			"aim_assist_strength": 0.55,
 			"camera_zoom": 1.0,
+			"camera_mode": "isometric",
+			"fps_mouse_sensitivity": 1.0,
+			"fps_fov": 82.0,
+			"fps_gamepad_sensitivity": 1.0,
+			"fps_head_bob_enabled": true,
+			"show_perf_telemetry": true,
+			"primary_weapon_index": 0,
+			"arsenal_progression_mode": true,
 		},
 		"career": {
 			"matches_played": 0,
@@ -201,6 +209,43 @@ func get_aim_assist_strength() -> float:
 
 func get_camera_zoom() -> float:
 	return clampf(float(get_setting("camera_zoom", 1.0)), 0.55, 1.40)
+
+
+func get_camera_mode() -> String:
+	var mode_s: String = str(get_setting("camera_mode", "isometric")).to_lower()
+	return "fps" if mode_s == "fps" else "isometric"
+
+
+func is_fps_camera_mode() -> bool:
+	return get_camera_mode() == "fps"
+
+
+func get_fps_mouse_sensitivity() -> float:
+	return clampf(float(get_setting("fps_mouse_sensitivity", 1.0)), 0.4, 2.0)
+
+
+func get_fps_fov() -> float:
+	return clampf(float(get_setting("fps_fov", 82.0)), 70.0, 105.0)
+
+
+func get_fps_gamepad_sensitivity() -> float:
+	return clampf(float(get_setting("fps_gamepad_sensitivity", 1.0)), 0.4, 2.0)
+
+
+func is_fps_head_bob_enabled() -> bool:
+	return bool(get_setting("fps_head_bob_enabled", true))
+
+
+func is_perf_telemetry_enabled() -> bool:
+	return bool(get_setting("show_perf_telemetry", true))
+
+
+func get_primary_weapon_index() -> int:
+	return clampi(int(get_setting("primary_weapon_index", 0)), 0, 3)
+
+
+func is_arsenal_progression_enabled() -> bool:
+	return bool(get_setting("arsenal_progression_mode", true))
 
 
 func set_setting(key: String, value: Variant, persist: bool = true) -> void:

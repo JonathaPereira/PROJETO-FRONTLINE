@@ -84,14 +84,19 @@ show_percentage = false
 
 [node name="CorePanel" type="PanelContainer" parent="."]
 layout_mode = 1
-offset_left = 18.0
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -170.0
 offset_top = 14.0
-offset_right = 374.0
-offset_bottom = 124.0
+offset_right = 170.0
+offset_bottom = 103.0
+grow_horizontal = 2
+mouse_filter = 2
 
 [node name="VBox" type="VBoxContainer" parent="CorePanel"]
 layout_mode = 2
-theme_override_constants/separation = 5
+theme_override_constants/separation = 4
 
 [node name="HeaderRow" type="HBoxContainer" parent="CorePanel/VBox"]
 layout_mode = 2
@@ -100,11 +105,11 @@ layout_mode = 2
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 15
-text = "OUTPOST CORE"
+text = "CORE"
 
 [node name="StateBadge" type="Label" parent="CorePanel/VBox/HeaderRow"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 11
 text = "OPERACIONAL"
 
 [node name="ShieldRow" type="HBoxContainer" parent="CorePanel/VBox"]
@@ -112,13 +117,13 @@ layout_mode = 2
 theme_override_constants/separation = 8
 
 [node name="Lbl" type="Label" parent="CorePanel/VBox/ShieldRow"]
-custom_minimum_size = Vector2(62, 0)
+custom_minimum_size = Vector2(54, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "ESCUDO"
 
 [node name="ShieldBar" type="ProgressBar" parent="CorePanel/VBox/ShieldRow"]
-custom_minimum_size = Vector2(0, 18)
+custom_minimum_size = Vector2(0, 11)
 layout_mode = 2
 size_flags_horizontal = 3
 max_value = 200.0
@@ -126,7 +131,7 @@ value = 200.0
 show_percentage = false
 
 [node name="ShieldVal" type="Label" parent="CorePanel/VBox/ShieldRow"]
-custom_minimum_size = Vector2(74, 0)
+custom_minimum_size = Vector2(64, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "200/200"
@@ -137,13 +142,13 @@ layout_mode = 2
 theme_override_constants/separation = 8
 
 [node name="Lbl" type="Label" parent="CorePanel/VBox/HullRow"]
-custom_minimum_size = Vector2(62, 0)
+custom_minimum_size = Vector2(54, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "CASCO"
 
 [node name="HullBar" type="ProgressBar" parent="CorePanel/VBox/HullRow"]
-custom_minimum_size = Vector2(0, 18)
+custom_minimum_size = Vector2(0, 11)
 layout_mode = 2
 size_flags_horizontal = 3
 max_value = 400.0
@@ -151,57 +156,57 @@ value = 400.0
 show_percentage = false
 
 [node name="HullVal" type="Label" parent="CorePanel/VBox/HullRow"]
-custom_minimum_size = Vector2(74, 0)
+custom_minimum_size = Vector2(64, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "400/400"
 horizontal_alignment = 2
 
-[node name="WavePanel" type="PanelContainer" parent="."]
+[node name="TopLeftStatus" type="VBoxContainer" parent="."]
 layout_mode = 1
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -182.0
+offset_left = 18.0
 offset_top = 14.0
-offset_right = 182.0
-offset_bottom = 126.0
-grow_horizontal = 2
+offset_right = 358.0
+offset_bottom = 103.0
+mouse_filter = 2
+theme_override_constants/separation = 10
 
-[node name="VBox" type="VBoxContainer" parent="WavePanel"]
+[node name="WavePanel" type="PanelContainer" parent="TopLeftStatus"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="TopLeftStatus/WavePanel"]
 layout_mode = 2
 theme_override_constants/separation = 3
 
-[node name="TopRow" type="HBoxContainer" parent="WavePanel/VBox"]
+[node name="TopRow" type="HBoxContainer" parent="TopLeftStatus/WavePanel/VBox"]
 layout_mode = 2
 
-[node name="WaveLabel" type="Label" parent="WavePanel/VBox/TopRow"]
+[node name="WaveLabel" type="Label" parent="TopLeftStatus/WavePanel/VBox/TopRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 17
 text = "ONDA 01 / 10"
 
-[node name="TimerLabel" type="Label" parent="WavePanel/VBox/TopRow"]
+[node name="TimerLabel" type="Label" parent="TopLeftStatus/WavePanel/VBox/TopRow"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 19
 text = "00:30"
 horizontal_alignment = 2
 
-[node name="PhaseLabel" type="Label" parent="WavePanel/VBox"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 13
-text = "PREPARAÇÃO (30s)"
-horizontal_alignment = 1
-
-[node name="EnemiesLabel" type="Label" parent="WavePanel/VBox"]
+[node name="PhaseLabel" type="Label" parent="TopLeftStatus/WavePanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
+text = "PREPARAÇÃO"
+
+[node name="EnemiesLabel" type="Label" parent="TopLeftStatus/WavePanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
 text = "AMEAÇAS ATIVAS: 0"
-horizontal_alignment = 1
 
-[node name="SkipPrepButton" type="Button" parent="WavePanel/VBox"]
+[node name="SkipPrepButton" type="Button" parent="TopLeftStatus/WavePanel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 11
 text = "[F1 / ENTER] PRONTO — INICIAR ONDA"
 
 [node name="RadarPanel" type="PanelContainer" parent="."]
@@ -227,7 +232,7 @@ script = ExtResource("2_mini")
 [node name="HintLabel" type="Label" parent="RadarPanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 11
-text = "[TAB] PLACAR | [ESC] PAUSA"
+text = "[F2] PLACAR | [ESC] PAUSA"
 horizontal_alignment = 1
 
 [node name="AlertPanel" type="PanelContainer" parent="."]
@@ -277,8 +282,8 @@ anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 18.0
-offset_top = -178.0
-offset_right = 432.0
+offset_top = -149.0
+offset_right = 426.0
 offset_bottom = -14.0
 grow_vertical = 0
 
@@ -291,48 +296,61 @@ layout_mode = 2
 theme_override_constants/separation = 8
 
 [node name="HPLbl" type="Label" parent="BottomLeftSoldier/VBox/HPBarRow"]
-custom_minimum_size = Vector2(34, 0)
+custom_minimum_size = Vector2(40, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
-text = "HP"
+theme_override_font_sizes/font_size = 14
+text = "VIDA"
 
 [node name="HPBar" type="ProgressBar" parent="BottomLeftSoldier/VBox/HPBarRow"]
-custom_minimum_size = Vector2(0, 16)
+custom_minimum_size = Vector2(0, 13)
 layout_mode = 2
 size_flags_horizontal = 3
 value = 100.0
 show_percentage = false
 
 [node name="HPVal" type="Label" parent="BottomLeftSoldier/VBox/HPBarRow"]
-custom_minimum_size = Vector2(62, 0)
+custom_minimum_size = Vector2(64, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
-text = "100"
+theme_override_font_sizes/font_size = 14
+text = "100/100"
 horizontal_alignment = 2
+
+[node name="HealthDivider" type="HSeparator" parent="BottomLeftSoldier/VBox"]
+layout_mode = 2
+mouse_filter = 2
 
 [node name="WeaponRow" type="HBoxContainer" parent="BottomLeftSoldier/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="WeaponName" type="Label" parent="BottomLeftSoldier/VBox/WeaponRow"]
+[node name="WeaponDetails" type="VBoxContainer" parent="BottomLeftSoldier/VBox/WeaponRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 17
+alignment = 1
+theme_override_constants/separation = 0
+
+[node name="WeaponName" type="Label" parent="BottomLeftSoldier/VBox/WeaponRow/WeaponDetails"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
 text = "Fuzil de Assalto M41"
+text_overrun_behavior = 3
 
 [node name="AmmoValue" type="Label" parent="BottomLeftSoldier/VBox/WeaponRow"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 19
+theme_override_font_sizes/font_size = 17
 text = "30 / 30"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="WeaponChips" type="Label" parent="BottomLeftSoldier/VBox"]
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "L3  Correr   •   R3  Agachar   •   X  Recarregar"
+autowrap_mode = 2
 
 [node name="SubRow" type="HBoxContainer" parent="BottomLeftSoldier/VBox"]
 layout_mode = 2
-
-[node name="WeaponChips" type="Label" parent="BottomLeftSoldier/VBox/SubRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 11
-text = "[Z/X] 1:Assalto 2:Plasma 3:Granadas 4:Sniper"
 
 [node name="DashLabel" type="Label" parent="BottomLeftSoldier/VBox/SubRow"]
 layout_mode = 2
@@ -559,10 +577,10 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -410.0
-offset_top = -275.0
-offset_right = 410.0
-offset_bottom = 275.0
+offset_left = -510.0
+offset_top = -320.0
+offset_right = 510.0
+offset_bottom = 320.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -580,19 +598,8 @@ horizontal_alignment = 1
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_font_sizes/font_size = 12
-text = "CONTROLE XBOX (PADRÃO):
-• Analógico Esquerdo: Mover Soldado | Analógico Direito: Mirar 360°
-• [RT]: Atirar | [X]: Recarregar | [LT] ou [A]: Dash (esquiva)
-• [LB] / [RB]: Granada / Mina | [L3] / [R3]: Trocar Arma
-• [D-Pad ▲/►/▼/◄]: Selecionar Metralhadora / Canhão / Gelo / Barreira
-• Modo Construção: [A] Confirmar na Base/Grid | [B] Cancelar
-• Perto de Estrutura/CORE: Segurar [Y] Reparar / Reanimar / Sobrecarga | [B] Evoluir Torreta
-• [View / Back]: Placar & Cartas | [Menu / Start]: Pausar
-
-TECLADO & MOUSE:
-• [WASD]: Mover | [Mouse + LMB]: Mirar e Atirar | [R]: Recarregar | [Espaço]: Dash
-• [Q / F]: Granada / Mina | [Z / X]: Trocar Arma | [1-4 / B]: Construir | [U]: Evoluir Torreta
-• [E]: Reparar / Reanimar / Sobrecarga | [F1]: Pular Prep. | [F11]: Tela Cheia | [TAB]: Placar"
+visible = false
+text = ""
 autowrap_mode = 2
 
 [node name="AudioRow" type="HBoxContainer" parent="PausePanel/VBox"]

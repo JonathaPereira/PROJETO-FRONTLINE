@@ -32,4 +32,4 @@ synergy_tags = Array[StringName]([&"element_fire"])
 required_tags = Array[StringName]([])
 modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1"), SubResource("Resource_mod2")])
 max_stacks = 1
-drop_weight = 0.45
+drop_weight = 0.26

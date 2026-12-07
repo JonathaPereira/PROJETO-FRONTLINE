@@ -294,6 +294,19 @@ static func get_tier_accent_color(sid: StringName, level: int) -> Dictionary:
 	return {"color": cols[lvl - 1], "energy": energies[lvl - 1]}
 
 
+static var _pipe_sleeve: Mesh
+
+
+static func _get_pipe_sleeve() -> Mesh:
+	if _pipe_sleeve == null:
+		var kit := load("res://assets/models/environment/modular_industrial_pipes_01/modular_industrial_pipes_01_1k.gltf") as PackedScene
+		var pieces := kit.instantiate()
+		var pipe := pieces.get_node("modular_industrial_pipes_01_pipe01") as MeshInstance3D
+		_pipe_sleeve = pipe.mesh
+		pieces.free()
+	return _pipe_sleeve
+
+
 static func build_turret_assembly(structure: DefenseStructure, sid: StringName) -> Dictionary:
 	if structure == null or structure.turret_head == null or _is_headless():
 		return {}
@@ -303,16 +316,6 @@ static func build_turret_assembly(structure: DefenseStructure, sid: StringName) 
 		[String(sid), String(sid).replace("_turret", "")],
 		false
 	)
-	if not inbox_path.is_empty():
-		var base_legacy := structure.get_node_or_null("BaseMesh") as Node3D
-		if base_legacy != null:
-			base_legacy.visible = false
-		for ch: Node in structure.turret_head.get_children():
-			if ch is MeshInstance3D:
-				(ch as MeshInstance3D).visible = false
-		AssetSwapHelper.attach_fitted_model(structure.turret_head, inbox_path, Vector3(1.85, 1.45, 2.20), true, 0.0, -0.35, false, true)
-		return {}
-
 	var old_base := structure.get_node_or_null("BaseMesh") as Node3D
 	if old_base != null:
 		old_base.visible = false
@@ -324,7 +327,7 @@ static func build_turret_assembly(structure: DefenseStructure, sid: StringName) 
 	var mat_concrete: StandardMaterial3D = _make_pbr_armor("brushed_concrete_03", "brushed_concrete_03", Color(0.32, 0.35, 0.38), 0.12, 0.84, Vector3(1.1, 1.1, 1.1))
 	var mat_armor_blue: StandardMaterial3D = _make_pbr_armor("blue_metal_plate", "blue_metal_plate", Color(0.20, 0.24, 0.28), 0.72, 0.42, Vector3(2.4, 2.4, 2.4))
 	var mat_armor_olive: StandardMaterial3D = _make_pbr_armor("container_side", "container_side", Color(0.24, 0.28, 0.25), 0.66, 0.46, Vector3(1.8, 1.8, 1.8))
-	var mat_gunmetal: StandardMaterial3D = _make_metal(Color(0.14, 0.16, 0.19), 0.88, 0.30)
+	var mat_gunmetal: StandardMaterial3D = _make_metal(Color(0.21, 0.24, 0.28), 0.76, 0.42)
 	var mat_barrel_steel: StandardMaterial3D = _make_metal(Color(0.10, 0.11, 0.13), 0.92, 0.26)
 	var mat_chrome: StandardMaterial3D = _make_metal(Color(0.62, 0.67, 0.72), 0.94, 0.20)
 	var mat_titanium_trim: StandardMaterial3D = _make_metal(Color(0.48, 0.42, 0.32), 0.88, 0.28)
@@ -449,6 +452,10 @@ static func build_turret_assembly(structure: DefenseStructure, sid: StringName) 
 	var tier_mats: Array[StandardMaterial3D] = [mat_tier_glow]
 	var radar_dish: Node3D = null
 	var tier5_orbit: Node3D = null
+	var tip_material := mat_barrel_steel.duplicate() as StandardMaterial3D
+	tip_material.emission_enabled = true
+	tip_material.emission = Color(0.93, 0.29, 0.065)
+	tip_material.emission_energy_multiplier = 0.0
 	var muzzle_z: float = 1.48
 
 	if sid == &"auto_turret":
@@ -525,8 +532,8 @@ static func build_turret_assembly(structure: DefenseStructure, sid: StringName) 
 
 		for sx: float in [-0.15, 0.15]:
 			_add_mesh(barrel_group, b_cyl, mat_barrel_steel, Vector3(sx, 0.04, 0.98), Vector3(90.0, 0.0, 0.0))
-			_add_mesh(barrel_group, jacket_cyl, mat_gunmetal, Vector3(sx, 0.04, 0.72), Vector3(90.0, 0.0, 0.0))
-			_add_mesh(barrel_group, muzzle_cyl, mat_chrome, Vector3(sx, 0.04, 1.54), Vector3(90.0, 0.0, 0.0))
+			_add_mesh(barrel_group, _get_pipe_sleeve(), null, Vector3(sx, 0.04, 0.80), Vector3(90.0, 0.0, 0.0)).scale = Vector3(0.79, 0.78, 0.79)
+			_add_mesh(barrel_group, muzzle_cyl, tip_material, Vector3(sx, 0.04, 1.54), Vector3(90.0, 0.0, 0.0))
 
 		var clamp_bar := CylinderMesh.new()
 		clamp_bar.top_radius = 0.23
@@ -651,13 +658,15 @@ static func build_turret_assembly(structure: DefenseStructure, sid: StringName) 
 		collar_b.bottom_radius = 0.170
 		collar_b.height = 0.44
 		collar_b.radial_segments = 16
-		var brake := BoxMesh.new()
-		brake.size = Vector3(0.30, 0.26, 0.24)
+		var brake := FPSViewmodelBuilder.make_lathe_hollow_mesh(
+			[Vector2(0.115, -0.13), Vector2(0.146, -0.09), Vector2(0.146, 0.09), Vector2(0.133, 0.12)],
+			[Vector2(0.081, -0.13), Vector2(0.082, -0.09), Vector2(0.082, 0.09), Vector2(0.088, 0.12)], 48)
+
 
 		for sx: float in [-0.24, 0.24]:
 			_add_mesh(barrel_group, main_barrel, mat_barrel_steel, Vector3(sx, 0.06, 1.20), Vector3(90.0, 0.0, 0.0))
-			_add_mesh(barrel_group, collar_b, mat_gunmetal, Vector3(sx, 0.06, 0.78), Vector3(90.0, 0.0, 0.0))
-			_add_mesh(barrel_group, brake, mat_gunmetal, Vector3(sx, 0.06, 1.90))
+			_add_mesh(barrel_group, _get_pipe_sleeve(), null, Vector3(sx, 0.06, 1.18), Vector3(90.0, 0.0, 0.0)).scale = Vector3(1.35, 1.15, 1.35)
+			_add_mesh(barrel_group, brake, tip_material, Vector3(sx, 0.06, 1.90))
 
 		# --- CANNON_TURRET TIER 2: Saias blindadas ERA + mantlet pesado ---
 		var cheek_arm := BoxMesh.new()
@@ -712,7 +721,7 @@ static func build_turret_assembly(structure: DefenseStructure, sid: StringName) 
 		# --- CANNON_TURRET TIER 5: Tri-Canhão Rail-Howitzer + Telêmetros laterais ---
 		_add_mesh(barrel_t5, main_barrel, mat_barrel_steel, Vector3(0.0, 0.28, 1.34), Vector3(90.0, 0.0, 0.0))
 		_add_mesh(barrel_t5, collar_b, mat_titanium_trim, Vector3(0.0, 0.28, 0.88), Vector3(90.0, 0.0, 0.0))
-		_add_mesh(barrel_t5, brake, mat_gunmetal, Vector3(0.0, 0.28, 2.04))
+		_add_mesh(barrel_t5, brake, tip_material, Vector3(0.0, 0.28, 2.04))
 		var range_pod := BoxMesh.new()
 		range_pod.size = Vector3(0.28, 0.20, 0.62)
 		for sx: float in [-0.56, 0.56]:
@@ -818,6 +827,14 @@ static func build_turret_assembly(structure: DefenseStructure, sid: StringName) 
 			var ang: float = TAU * float(i) / 6.0
 			_add_mesh(tier5_orbit, orb_shard, mat_cryo_tier, Vector3(cos(ang) * 0.88, 0.0, sin(ang) * 0.88), Vector3(18.0, rad_to_deg(ang), 14.0))
 
+	if not inbox_path.is_empty():
+		var imported := AssetSwapHelper.attach_fitted_model(barrel_group, inbox_path, Vector3(1.85, 1.45, 2.20), true, 0.0, -0.35, false, true)
+		if imported != null:
+			for mount: Node3D in [head_pbr, barrel_group]:
+				for part: Node in mount.get_children():
+					if part is MeshInstance3D and part.material_override != optic_mat and part.material_override != tip_material:
+						part.hide()
+
 	var tier_nodes: Dictionary = {
 		2: [pedestal_t2, head_t2] as Array[Node3D],
 		3: [head_t3, barrel_t3] as Array[Node3D],
@@ -830,6 +847,7 @@ static func build_turret_assembly(structure: DefenseStructure, sid: StringName) 
 		"barrel_group": barrel_group,
 		"optic_mat": optic_mat,
 		"muzzle_z": muzzle_z,
+		"tip_material": tip_material,
 		"tier_nodes": tier_nodes,
 		"radar_dish": radar_dish,
 		"tier5_orbit": tier5_orbit,
@@ -917,7 +935,8 @@ static func polish_character_pbr(root: Node, _squad_color: Color) -> void:
 static func polish_weapon_pbr(root: Node, accent_color: Color) -> void:
 	if root == null or _is_headless():
 		return
-	var nor_tex := load("res://assets/textures/pbr/blue_metal_plate/blue_metal_plate_nor_gl_1k.jpg") as Texture2D if ResourceLoader.exists("res://assets/textures/pbr/blue_metal_plate/blue_metal_plate_nor_gl_1k.jpg") else null
+	var nor_tex := load("res://assets/textures/pbr/metal_plate_02/metal_plate_02_nor_gl_1k.jpg") as Texture2D if ResourceLoader.exists("res://assets/textures/pbr/metal_plate_02/metal_plate_02_nor_gl_1k.jpg") else null
+	var rough_tex := load("res://assets/textures/pbr/metal_plate_02/metal_plate_02_rough_1k.jpg") as Texture2D if ResourceLoader.exists("res://assets/textures/pbr/metal_plate_02/metal_plate_02_rough_1k.jpg") else null
 	var stack: Array[Node] = [root]
 	while not stack.is_empty():
 		var cur: Node = stack.pop_back()
@@ -928,10 +947,13 @@ static func polish_weapon_pbr(root: Node, accent_color: Color) -> void:
 				var base_mat: Material = mi.get_active_material(s_idx)
 				if base_mat is StandardMaterial3D:
 					var dup := (base_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-					dup.albedo_color = dup.albedo_color.lerp(Color(0.16, 0.18, 0.21), 0.55)
-					dup.metallic = 0.84
-					dup.roughness = 0.28
-					_inject_micro_normal(dup, nor_tex, null, 0.35, 2.4)
+					dup.albedo_color = dup.albedo_color.lerp(Color(0.20, 0.23, 0.27), 0.52)
+					dup.metallic = 0.86
+					dup.roughness = 0.26
+					dup.clearcoat_enabled = true
+					dup.clearcoat = 0.28
+					dup.clearcoat_roughness = 0.30
+					_inject_micro_normal(dup, nor_tex, rough_tex, 0.52, 2.8)
 					mi.set_surface_override_material(s_idx, dup)
 		for child: Node in cur.get_children():
 			stack.append(child)
@@ -947,16 +969,25 @@ static func polish_weapon_pbr(root: Node, accent_color: Color) -> void:
 static func polish_enemy_pbr(root: Node, enemy_id: StringName, accent_color: Color, _emit_pow: float) -> void:
 	if root == null or _is_headless():
 		return
-	var is_armored: bool = (enemy_id == &"enemy_brute" or enemy_id == &"enemy_support")
+	var is_heavy_metal: bool = enemy_id in [&"enemy_brute", &"enemy_boss", &"enemy_shieldbearer", &"enemy_artillery"]
+	var is_armored: bool = is_heavy_metal or enemy_id in [&"enemy_support", &"enemy_saboteur"]
 	var nor_path: String = (
-		"res://assets/textures/pbr/blue_metal_plate/blue_metal_plate_nor_gl_1k.jpg"
-		if is_armored
-		else "res://assets/textures/pbr/rock_06/rock_06_nor_gl_1k.jpg"
+		"res://assets/textures/pbr/metal_plate_02/metal_plate_02_nor_gl_1k.jpg"
+		if is_heavy_metal
+		else (
+			"res://assets/textures/pbr/blue_metal_plate/blue_metal_plate_nor_gl_1k.jpg"
+			if is_armored
+			else "res://assets/textures/pbr/rock_06/rock_06_nor_gl_1k.jpg"
+		)
 	)
 	var rough_path: String = (
-		"res://assets/textures/pbr/blue_metal_plate/blue_metal_plate_rough_1k.jpg"
-		if is_armored
-		else "res://assets/textures/pbr/rock_06/rock_06_rough_1k.jpg"
+		"res://assets/textures/pbr/metal_plate_02/metal_plate_02_rough_1k.jpg"
+		if is_heavy_metal
+		else (
+			"res://assets/textures/pbr/blue_metal_plate/blue_metal_plate_rough_1k.jpg"
+			if is_armored
+			else "res://assets/textures/pbr/rock_06/rock_06_rough_1k.jpg"
+		)
 	)
 	var nor_tex := load(nor_path) as Texture2D if ResourceLoader.exists(nor_path) else null
 	var rough_tex := load(rough_path) as Texture2D if ResourceLoader.exists(rough_path) else null
@@ -971,16 +1002,17 @@ static func polish_enemy_pbr(root: Node, enemy_id: StringName, accent_color: Col
 				var base_mat: Material = mi.get_active_material(s_idx)
 				if base_mat is StandardMaterial3D:
 					var dup := (base_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-					# Quitina obsidiana escura realista estilo mockup (brilho úmido, sem corpo neon)
-					var obsidian_chitin := Color(0.08, 0.09, 0.11, dup.albedo_color.a)
-					dup.albedo_color = dup.albedo_color.lerp(obsidian_chitin, 0.72).lerp(accent_color, 0.06)
-					dup.metallic = 0.68 if is_armored else 0.26
-					dup.roughness = 0.38 if is_armored else 0.36
+					# Quitina obsidiana / aço de blindagem de alto contraste por classe (SP16.1)
+					var base_tone := Color(0.085, 0.095, 0.112, dup.albedo_color.a) if is_armored else Color(0.052, 0.058, 0.072, dup.albedo_color.a)
+					var accent_weight: float = 0.14 if is_heavy_metal else 0.09
+					dup.albedo_color = dup.albedo_color.lerp(base_tone, 0.80).lerp(accent_color, accent_weight)
+					dup.metallic = 0.74 if is_heavy_metal else (0.58 if is_armored else 0.32)
+					dup.roughness = 0.28 if is_armored else 0.25
 					dup.clearcoat_enabled = true
-					dup.clearcoat = 0.62
-					dup.clearcoat_roughness = 0.24
+					dup.clearcoat = 0.82 if not is_armored else 0.45
+					dup.clearcoat_roughness = 0.16 if not is_armored else 0.28
 					dup.emission_enabled = false
-					_inject_micro_normal(dup, nor_tex, rough_tex, 0.72, 1.5)
+					_inject_micro_normal(dup, nor_tex, rough_tex, 0.82, 2.0)
 					mi.set_surface_override_material(s_idx, dup)
 		for child: Node in cur.get_children():
 			stack.append(child)

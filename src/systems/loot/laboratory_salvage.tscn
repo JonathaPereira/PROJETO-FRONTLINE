@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://src/systems/loot/supply_crate.tscn" id="1_crate"]
+
+[node name="LaboratorySalvage" instance=ExtResource("1_crate")]
+exploration_only = true

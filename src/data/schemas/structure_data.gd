@@ -1,6 +1,6 @@
 class_name StructureData
 extends Resource
-## Contrato de dados para estruturas defensivas construíveis (valores em TBD).
+## Contrato de dados para estruturas defensivas construíveis.
 
 enum StructureType {
 	TURRET,
@@ -19,12 +19,13 @@ enum StructureType {
 @export var supports_manual_control: bool = false
 @export var scene_path: String = ""
 
-@export_group("Balanceamento (TBD)")
-@export var scrap_cost: int = 0 # TBD
-@export var max_health: float = 0.0 # TBD
-@export var footprint_size: Vector2 = Vector2.ZERO # TBD (metros no plano XZ)
-@export var base_damage: float = 0.0 # TBD
-@export var attack_range: float = 0.0 # TBD
-@export var fire_rate: float = 0.0 # TBD
-@export var max_upgrade_level: int = 0 # TBD
-@export var overload_cooldown: float = 0.0 # TBD
+@export_group("Balanceamento")
+@export var scrap_cost: int = 0
+@export var additional_build_markup: float = 0.12
+@export var max_health: float = 0.0
+@export var footprint_size: Vector2 = Vector2.ZERO # Metros no plano XZ
+@export var base_damage: float = 0.0
+@export var attack_range: float = 0.0
+@export var fire_rate: float = 0.0
+@export_range(1, 5) var max_upgrade_level: int = 5
+@export var overload_cooldown: float = 0.0

@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="WaveData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/wave_data.gd" id="1_wave"]
+
+[resource]
+script = ExtResource("1_wave")
+wave_index = 3
+is_boss_wave = true
+grants_card_reward = false
+enemy_entries = Array[Dictionary]([{
+"count": 29,
+"enemy_id": &"enemy_horde",
+"spawn_delay": 0.35
+}, {
+"count": 10,
+"enemy_id": &"enemy_runner",
+"spawn_delay": 0.32
+}, {
+"count": 6,
+"enemy_id": &"enemy_brute",
+"spawn_delay": 0.66
+}, {
+"count": 5,
+"enemy_id": &"enemy_saboteur",
+"spawn_delay": 0.58
+}, {
+"count": 3,
+"enemy_id": &"enemy_artillery",
+"spawn_delay": 0.63
+}, {
+"count": 1,
+"enemy_id": &"enemy_boss",
+"spawn_delay": 0.9
+}])
+preparation_duration = 17.0
+completion_scrap_bonus = 175
+player_count_multiplier_per_extra = 0.17

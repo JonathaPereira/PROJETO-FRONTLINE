@@ -8,6 +8,7 @@ uniform vec3 metal_base : source_color = vec3(0.19, 0.21, 0.24);
 uniform vec3 hazard_yellow : source_color = vec3(0.34, 0.36, 0.38);
 
 uniform float use_pbr_textures = 0.0;
+uniform bool fortress_surface = false;
 uniform sampler2D sand_albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D sand_normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D sand_rough_tex : filter_linear_mipmap, repeat_enable;
@@ -87,42 +88,46 @@ void fragment() {
 
 		vec3 desert_tint = mix(sand_dark, sand_light, clamp(n1 * 0.5 + dunes * 0.5, 0.0, 1.0)) * 1.65;
 		col = mix(s_col * desert_tint, rock_tint * s_col * 1.4, smoothstep(0.62, 0.86, n2) * 0.52);
-		rough = clamp(s_rough * 0.95, 0.45, 0.98);
-		nmap = normalize(mix(s_nor, nmap, 0.25));
-		ndepth = 0.90;
+		rough = clamp(s_rough + 0.11, 0.62, 0.98);
+		nmap = mix(s_nor, nmap, 0.25);
+		ndepth = 0.69;
 	}
 
 	// Corredores de acesso em concreto e placas de piso industrial (sem faixas amarelas de rodovia)
-	float road_x = 1.0 - smoothstep(3.1, 5.2, abs(world_pos.x));
-	float road_z = 1.0 - smoothstep(3.1, 5.2, abs(world_pos.z));
+	float road_x = 1.0 - smoothstep(3.1, 5.2, abs(world_pos.x) + (n2 - 0.5) * 0.84);
+	float road_z = 1.0 - smoothstep(3.1, 5.2, abs(world_pos.z) + (n2 - 0.5) * 0.84);
 	float road_mask = max(road_x, road_z) * smoothstep(7.5, 11.0, length(world_pos.xz));
-	if (use_pbr_textures > 0.5 && road_mask > 0.02) {
+	if (!fortress_surface && use_pbr_textures > 0.5 && road_mask > 0.02) {
 		vec2 r_uv = world_pos.xz * 0.26;
 		vec3 r_col = texture(road_albedo_tex, r_uv).rgb * vec3(0.56, 0.58, 0.62);
 		vec3 r_nor = texture(road_normal_tex, r_uv).rgb;
-		float r_rough = clamp(texture(road_rough_tex, r_uv).r * 0.78, 0.32, 0.78);
+		float r_rough = clamp(texture(road_rough_tex, r_uv).r + 0.10, 0.54, 0.92);
 		col = mix(col, r_col, road_mask * 0.88);
-		nmap = normalize(mix(nmap, r_nor, road_mask * 0.82));
+		nmap = mix(nmap, r_nor, road_mask * 0.82);
 		rough = mix(rough, r_rough, road_mask * 0.85);
 		metal = mix(metal, 0.14, road_mask);
-	} else {
+	} else if (!fortress_surface) {
 		col = mix(col, vec3(0.18, 0.19, 0.21), road_mask * 0.55);
 	}
 	float road_edge_x = smoothstep(2.95, 3.08, abs(world_pos.x)) * (1.0 - smoothstep(3.08, 3.25, abs(world_pos.x)));
 	float road_edge_z = smoothstep(2.95, 3.08, abs(world_pos.z)) * (1.0 - smoothstep(3.08, 3.25, abs(world_pos.z)));
 	float lane_trim = max(road_edge_x, road_edge_z) * smoothstep(9.5, 13.0, length(world_pos.xz));
-	col = mix(col, vec3(0.11, 0.12, 0.14), lane_trim * 0.68);
+	if (!fortress_surface) {
+		col = mix(col, vec3(0.11, 0.12, 0.14), lane_trim * 0.68);
+	}
 
 	// Juntas modulares sutis de lajes de concreto industrial
 	vec2 grid = abs(fract(world_pos.xz * 0.25 - 0.5) - 0.5) / 0.5;
 	float grid_line = 1.0 - smoothstep(0.96, 0.995, max(grid.x, grid.y));
-	col = mix(col, col * 0.86, (1.0 - grid_line) * 0.28);
+	if (!fortress_surface) {
+		col = mix(col, col * 0.86, (1.0 - grid_line) * 0.28);
+	}
 
 	// Plataforma industrial central octogonal do CORE com concreto desgastado e friso metálico discreto
 	float plat_box = max(abs(world_pos.x), abs(world_pos.z));
 	float plat_diag = (abs(world_pos.x) + abs(world_pos.z)) * 0.7071;
 	float plat_dist = max(plat_box, plat_diag * 0.92);
-	if (plat_dist < 8.6) {
+	if (!fortress_surface && plat_dist < 8.6) {
 		vec2 pgrid = abs(fract(world_pos.xz * 0.5) - 0.5);
 		float seam = 1.0 - smoothstep(0.012, 0.045, min(pgrid.x, pgrid.y));
 		if (use_pbr_textures > 0.5) {
@@ -146,9 +151,67 @@ void fragment() {
 		}
 	}
 
+	// Micro-detalhe mineral e normal de curta distância (1-4m em 1ª pessoa)
+	float micro_grain = value_noise(world_pos.xz * 7.5);
+	float near_detail = 1.0 - smoothstep(5.0, 18.0, distance(world_pos, CAMERA_POSITION_WORLD));
+	float grain_visibility = near_detail * (1.0 - smoothstep(0.15, 0.65, length(fwidth(uv_fine))));
+	float occlusion = 1.0 - 0.14 * pebbles * (1.0 - road_mask);
+	col *= mix(1.0, 0.91 + micro_grain * 0.17, grain_visibility);
+	if (use_pbr_textures > 0.5 && !fortress_surface && near_detail > 0.0) {
+		vec2 uv_micro = world_pos.xz * 1.45;
+		vec3 fine_normal = mix(texture(sand_normal_tex, uv_micro).rgb,
+			texture(road_normal_tex, uv_micro).rgb, road_mask);
+		nmap = mix(nmap, fine_normal, near_detail * 0.32);
+	}
+
+	if (fortress_surface) {
+		vec2 xz = world_pos.xz;
+		vec2 axes = abs(xz);
+		float octagon = max(max(axes.x, axes.y), plat_diag);
+		float slab = 1.0 - smoothstep(8.55, 8.75, octagon);
+		float aggregate = value_noise(xz * 1.7);
+		float concrete = max(slab, smoothstep(0.16, 0.83, road_mask + (aggregate - 0.5) * 0.18));
+
+		vec2 joint_cell = abs(fract(xz / 2.8 + 0.5) - 0.5) * 2.8;
+		float joint_distance = min(joint_cell.x, joint_cell.y);
+		float seam = 1.0 - smoothstep(0.012, 0.035 + fwidth(joint_distance), joint_distance);
+		vec3 concrete_color = vec3(0.28, 0.28, 0.27);
+		vec3 concrete_normal = vec3(0.5, 0.5, 1.0);
+		float concrete_roughness = 0.87;
+		if (use_pbr_textures > 0.5) {
+			vec2 concrete_uv = xz * 0.42;
+			concrete_color = texture(road_albedo_tex, concrete_uv).rgb * vec3(0.86, 0.87, 0.89);
+			concrete_normal = texture(road_normal_tex, concrete_uv).rgb;
+			concrete_roughness = clamp(texture(road_rough_tex, concrete_uv).r + 0.18, 0.68, 0.96);
+			vec2 sand_detail_uv = xz * 0.93;
+			nmap = mix(nmap, texture(sand_normal_tex, sand_detail_uv).rgb, near_detail * 0.37);
+			col *= mix(1.0, texture(sand_albedo_tex, sand_detail_uv).r + 0.58, near_detail * 0.22);
+			concrete_normal = mix(concrete_normal, texture(road_normal_tex, xz * 1.25).rgb, near_detail * 0.32);
+		}
+		concrete_color *= (0.83 + aggregate * 0.28) * (1.0 - seam * 0.46);
+		concrete_roughness = mix(concrete_roughness, 0.96, seam * 0.60);
+
+		// Bordas de circulação nos quatro acessos, com falhas da tinta embutidas no PBR.
+		float across = min(axes.x, axes.y);
+		float along = max(axes.x, axes.y);
+		float stripe_edge = abs(across - 2.24);
+		float stripe = 1.0 - smoothstep(0.050, 0.080 + fwidth(stripe_edge), stripe_edge);
+		float dash = abs(fract(along / 3.25) - 0.5);
+		float paint = stripe * (1.0 - smoothstep(0.34, 0.47, dash));
+		paint *= smoothstep(3.2, 4.0, along) * (1.0 - smoothstep(24.0, 28.0, along));
+		paint *= mix(0.64, smoothstep(0.26, 0.69, micro_grain), grain_visibility) * concrete;
+		concrete_color = mix(concrete_color, vec3(0.48, 0.32, 0.11), paint * 0.72);
+		col = mix(col, concrete_color, concrete);
+		nmap = mix(nmap, concrete_normal, concrete);
+		rough = mix(rough, concrete_roughness, concrete);
+		ndepth = mix(ndepth, 0.70, concrete);
+		occlusion = mix(occlusion, 1.0 - seam * 0.20, concrete);
+	}
+
 	ALBEDO = col;
 	METALLIC = metal;
 	ROUGHNESS = rough;
+	AO = occlusion;
 	NORMAL_MAP = nmap;
 	NORMAL_MAP_DEPTH = ndepth;
 }

@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="CardData" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://src/data/schemas/stat_modifier_data.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("2_mod")
+target_domain = &"weapon"
+stat_key = &"mag_size_mult"
+operation = 1
+value = 0.30
+granted_tags = Array[StringName]([])
+required_tags = Array[StringName]([])
+
+[sub_resource type="Resource" id="Resource_mod2"]
+script = ExtResource("2_mod")
+target_domain = &"weapon"
+stat_key = &"fire_rate_mult"
+operation = 1
+value = 0.12
+granted_tags = Array[StringName]([])
+required_tags = Array[StringName]([])
+
+[resource]
+script = ExtResource("1_card")
+id = &"card_plasma_battery_pack"
+display_name = "Bateria Sobrecarga Plasma"
+description = "Exclusiva do Rifle de Plasma: +30% de carga por célula e +12% de cadência de disparo."
+category = 0
+rarity = 1
+weapon_filter = 1
+synergy_tags = Array[StringName]([&"weapon_plasma"])
+required_tags = Array[StringName]([])
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1"), SubResource("Resource_mod2")])
+max_stacks = 2
+drop_weight = 0.9

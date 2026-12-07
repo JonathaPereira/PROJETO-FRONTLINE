@@ -85,7 +85,6 @@ func _start_match_rpc(map_id_str: String = "outpost_alpha", story_idx: int = 0) 
 	_current_match.story_mission_index = story_idx
 	_current_match.return_to_lobby_requested.connect(_on_return_to_lobby)
 	world_root.add_child(_current_match)
-	AudioManager.play_music(&"combat", 1.2)
 	_play_screen_fade()
 
 

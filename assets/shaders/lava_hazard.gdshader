@@ -52,18 +52,20 @@ void fragment() {
 		vec2 p = UV * 2.0 - 1.0;
 		float shape_warp = (fbm(v_world_pos.xz * 0.52) - 0.5) * 0.42;
 		float radial = length(p) + shape_warp;
-		organic_mask = 1.0 - smoothstep(0.68, 0.94, radial);
-		crust_ring = smoothstep(0.50, 0.72, radial) * (1.0 - smoothstep(0.76, 0.96, radial));
+		float aa = min(fwidth(radial), 0.08);
+		organic_mask = 1.0 - smoothstep(0.72, 1.0 + aa, radial);
+		crust_ring = smoothstep(0.52, 0.73, radial) * (1.0 - smoothstep(0.80, 1.0 + aa, radial));
 	}
 
 	float heat = clamp(n_flow * 0.62 + n_cracks * 0.54 - crust_ring * 0.45 - 0.14, 0.0, 1.0);
 	float glow_mask = smoothstep(0.30, 0.76, heat) * organic_mask;
 	vec3 lava_col = mix(magma_orange, magma_yellow, smoothstep(0.58, 0.94, heat));
-	vec3 final_albedo = mix(crust_color, lava_col, glow_mask);
+	vec3 cooled_edge = mix(crust_color * (0.78 + n_cracks * 0.36), crust_color * vec3(1.28, 1.03, 0.87), crust_ring);
+	vec3 final_albedo = mix(cooled_edge, lava_col, glow_mask);
 	ALBEDO = final_albedo;
 	ROUGHNESS = mix(0.92, 0.34, glow_mask);
 	METALLIC = 0.04;
-	EMISSION = lava_col * glow_mask * emission_strength;
+	EMISSION = lava_col * glow_mask * emission_strength * (1.0 - crust_ring * 0.28);
 	ALPHA = clamp(organic_mask, 0.0, 1.0);
 	ALPHA_SCISSOR_THRESHOLD = 0.06;
 }

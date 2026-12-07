@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="CardData" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://src/data/schemas/stat_modifier_data.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("2_mod")
+target_domain = &"weapon"
+stat_key = &"crit_mult"
+operation = 1
+value = 0.25
+granted_tags = Array[StringName]([&"slow_on_hit", &"element_ice"])
+required_tags = Array[StringName]([])
+
+[sub_resource type="Resource" id="Resource_mod2"]
+script = ExtResource("2_mod")
+target_domain = &"weapon"
+stat_key = &"damage_mult"
+operation = 1
+value = 0.15
+granted_tags = Array[StringName]([])
+required_tags = Array[StringName]([])
+
+[resource]
+script = ExtResource("1_card")
+id = &"card_sniper_rail_overcharge"
+display_name = "Sobrecarga Railgun Criogênica"
+description = "Exclusiva da Sniper: +25% dano crítico em ponto fraco, +15% dano base e aplica Congelamento."
+category = 0
+rarity = 3
+weapon_filter = 3
+synergy_tags = Array[StringName]([&"weapon_sniper", &"element_ice"])
+required_tags = Array[StringName]([])
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1"), SubResource("Resource_mod2")])
+max_stacks = 1
+drop_weight = 0.44

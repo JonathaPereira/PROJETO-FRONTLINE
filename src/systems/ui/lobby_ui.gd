@@ -13,7 +13,19 @@ const MAP_IDS: Array[StringName] = [
 	&"dense_forest",
 	&"canyon_depot",
 	&"lava_caldera",
+	&"frontier_valley",
+	&"subterranean_bunker",
+	CircularLaboratoryBuilder.MAP_ID,
+	ExpeditionLaboratory.MAP_ID,
+	BunkerWoods.MAP_ID,
 ]
+const LOADOUT_NAMES: Array[String] = [
+	"Fuzil de Assalto M41",
+	"Rifle de Plasma MK-II",
+	"Lança-Granadas M79",
+	"Rifle Sniper Anti-Material",
+]
+const LOADOUT_TAGS: Array[String] = ["ASSALTO", "PLASMA", "GRANADAS", "SNIPER"]
 
 @onready var main_panel: PanelContainer = $Center/Panel
 @onready var squad_card: PanelContainer = $Center/Panel/VBox/SquadCard
@@ -51,6 +63,9 @@ const MAP_IDS: Array[StringName] = [
 
 var _options_panel: OptionsPanel = null
 var _active_tab: int = 0
+var _loadout_row: HBoxContainer = null
+var _loadout_select: OptionButton = null
+var _progression_check: CheckButton = null
 
 
 func _ready() -> void:
@@ -79,6 +94,7 @@ func _ready() -> void:
 	if not DisplayServer.get_name().to_lower().contains("headless"):
 		name_input.text = SaveManager.get_player_name()
 		_play_entrance_animation()
+	_build_loadout_selector()
 	_refresh_profile_summary()
 	_rebuild_story_cards()
 
@@ -139,6 +155,9 @@ func _ready() -> void:
 		_rebuild_story_cards()
 	)
 	NetworkManager.lobby_peers_updated.connect(_on_lobby_peers_updated)
+	NetworkManager.peer_pings_updated.connect(func(_pings: Dictionary) -> void:
+		_on_lobby_peers_updated(NetworkManager.connected_peers)
+	)
 	NetworkManager.connection_succeeded.connect(_on_connection_succeeded)
 	NetworkManager.connection_failed.connect(_on_connection_failed)
 	NetworkManager.server_disconnected.connect(_on_server_disconnected)
@@ -165,6 +184,10 @@ func _switch_tab(tab_idx: int) -> void:
 	_active_tab = tab_idx
 	name_row.visible = (tab_idx != 1)
 	map_row.visible = (tab_idx != 1)
+	if _loadout_row != null:
+		_loadout_row.visible = (tab_idx != 1)
+	if _progression_check != null:
+		_progression_check.visible = (tab_idx != 1)
 	play_buttons_row.visible = (tab_idx == 0)
 	story_panel.visible = (tab_idx == 1)
 	multi_panel.visible = (tab_idx == 2)
@@ -283,7 +306,9 @@ func _on_host_pressed() -> void:
 	var port: int = int(port_input.text) if port_input.text.is_valid_int() else NetworkManager.DEFAULT_PORT
 	var err: Error = NetworkManager.host_game(port, NetworkManager.MAX_PLAYERS, _get_player_name())
 	if err == OK:
-		status_label.text = "Sala criada na porta %d. Aguardando esquadrão (1–4)..." % port
+		var lan_ips: PackedStringArray = NetworkManager.get_local_lan_ips()
+		var lan_hint: String = (" • LAN: %s" % lan_ips[0]) if not lan_ips.is_empty() else ""
+		status_label.text = "Sala criada na porta %d%s. Aguardando esquadrão (1–4)..." % [port, lan_hint]
 		status_label.modulate = FrontlineTheme.ACCENT_GREEN
 		_refresh_buttons(true)
 	else:
@@ -325,10 +350,64 @@ func _on_lobby_peers_updated(peers: Dictionary) -> void:
 	var ids: Array = peers.keys()
 	ids.sort()
 	for pid_v: Variant in ids:
+		var pid: int = int(pid_v)
 		var info: Dictionary = peers[pid_v]
-		names.append("%s (ID %d)" % [str(info.get("name", "Soldado")), int(pid_v)])
+		var ping_txt: String = ""
+		if NetworkManager.is_network_session_active:
+			if pid == 1:
+				ping_txt = " • HOST 0 ms"
+			else:
+				var p_ms: int = NetworkManager.get_peer_ping_ms(pid)
+				ping_txt = " • %d ms" % p_ms if p_ms >= 0 else " • -- ms"
+		var w_idx: int = clampi(int(info.get("primary_weapon", 0)), 0, LOADOUT_TAGS.size() - 1)
+		names.append("%s [%s] (ID %d%s)" % [str(info.get("name", "Soldado")), LOADOUT_TAGS[w_idx], pid, ping_txt])
 	peers_label.text = "Esquadrão ativo (%d/4): %s" % [ids.size(), ", ".join(names)]
 	start_btn.disabled = not (NetworkManager.is_host() and NetworkManager.is_network_session_active)
+
+
+func _build_loadout_selector() -> void:
+	var vbox := get_node_or_null("Center/Panel/VBox") as VBoxContainer
+	if vbox == null or map_row == null:
+		return
+	_loadout_row = HBoxContainer.new()
+	_loadout_row.name = "LoadoutRow"
+	_loadout_row.add_theme_constant_override("separation", 10)
+	var lbl := Label.new()
+	lbl.text = "Arma Inicial:"
+	lbl.custom_minimum_size = Vector2(118, 0)
+	lbl.modulate = FrontlineTheme.TEXT_MAIN
+	_loadout_row.add_child(lbl)
+
+	_loadout_select = OptionButton.new()
+	_loadout_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for w_name: String in LOADOUT_NAMES:
+		_loadout_select.add_item(w_name)
+	var saved_idx: int = SaveManager.get_primary_weapon_index()
+	_loadout_select.select(saved_idx)
+	NetworkManager.set_local_primary_weapon(saved_idx)
+	_loadout_select.item_selected.connect(func(idx: int) -> void:
+		AudioManager.play_sfx(&"ui_click", 0.03)
+		SaveManager.set_setting("primary_weapon_index", idx)
+		NetworkManager.set_local_primary_weapon(idx)
+	)
+	_loadout_row.add_child(_loadout_select)
+	vbox.add_child(_loadout_row)
+	vbox.move_child(_loadout_row, map_row.get_index() + 1)
+
+	# SP17: Alternador de Progressão Roguelike (Pistola Inicial -> Arma Elemental por Estágio)
+	_progression_check = CheckButton.new()
+	_progression_check.name = "ProgressionModeCheck"
+	_progression_check.text = "Progressão Roguelike: Pistola M9-X → Arma Elemental por Estágio"
+	_progression_check.button_pressed = SaveManager.is_arsenal_progression_enabled()
+	_loadout_select.disabled = _progression_check.button_pressed
+	_progression_check.toggled.connect(func(enabled: bool) -> void:
+		AudioManager.play_sfx(&"ui_click", 0.03)
+		SaveManager.set_setting("arsenal_progression_mode", enabled)
+		if _loadout_select != null:
+			_loadout_select.disabled = enabled
+	)
+	vbox.add_child(_progression_check)
+	vbox.move_child(_progression_check, _loadout_row.get_index() + 1)
 
 
 func _on_connection_succeeded() -> void:

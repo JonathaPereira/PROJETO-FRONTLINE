@@ -5,6 +5,10 @@ extends Node
 signal build_mode_changed(active: bool, structure_data: StructureData)
 signal build_feedback(success: bool, reason: StringName)
 
+const CORE_LINK_RADIUS: float = 28.0
+const BASTION_RADIUS: float = 5.5
+var _network_delay: float = 0.0
+
 const TURRET_PAD_SNAP_RADIUS: float = 2.6
 const BASE_MAX_TURRETS_PER_PLAYER: int = 4
 const MAX_TURRETS_PER_PLAYER_CAP: int = 10
@@ -26,6 +30,7 @@ var _preview_ring: MeshInstance3D = null
 var _preview_mat: StandardMaterial3D = null
 var _preview_pos: Vector3 = Vector3.ZERO
 var _preview_valid: bool = false
+var _y_hold_time: float = 0.0
 var _b_hold_time: float = 0.0
 var _b_hold_triggered: bool = false
 var _v_hold_time: float = 0.0
@@ -132,14 +137,10 @@ func get_player_structure_counts(peer_id: int) -> Dictionary:
 func get_effective_build_cost(peer_id: int, s_data: StructureData) -> int:
 	if s_data == null:
 		return 0
-	var base_cost: int = s_data.scrap_cost
-	if s_data.id == &"defense_barrier":
-		return base_cost
 	var counts: Dictionary = get_player_structure_counts(peer_id)
-	var active_turrets: int = int(counts.get("turrets", 0))
-	if active_turrets <= 0:
-		return base_cost
-	return int(round(float(base_cost) * (1.0 + 0.12 * float(active_turrets))))
+	var category: String = "barriers" if s_data.id == &"defense_barrier" else "turrets"
+	return roundi(float(s_data.scrap_cost) * (1.0 + s_data.additional_build_markup * int(counts[category])))
+
 
 
 func refund_and_clear_all_structures_for_stage_transition(bonus_per_player: int = 120) -> Dictionary:
@@ -173,10 +174,40 @@ func refund_and_clear_all_structures_for_stage_transition(bonus_per_player: int 
 	return refunded_by_peer
 
 
-func _process(_delta: float) -> void:
+func has_bastion_at(point: Vector3) -> bool:
+	if _structures_container == null:
+		return false
+	for child: Node in _structures_container.get_children():
+		if child is DefenseBarrier and child.health > 0.0 and not child.is_queued_for_deletion():
+			if point.distance_squared_to(child.global_position) <= BASTION_RADIUS * BASTION_RADIUS:
+				return true
+	return false
+
+
+func _refresh_defense_network() -> void:
+	if _structures_container == null:
+		return
+	var world := _structures_container.get_parent() as MatchWorld
+	if world == null or world.core_machine == null:
+		return
+	var core: CoreMachine = world.core_machine
+	for child: Node in _structures_container.get_children():
+		var tower := child as DefenseStructure
+		if tower == null or tower is DefenseBarrier:
+			continue
+		tower.core_linked = core.hull > 0.0 and tower.global_position.distance_squared_to(core.global_position) <= CORE_LINK_RADIUS * CORE_LINK_RADIUS
+		tower.bastion_linked = has_bastion_at(tower.global_position)
+
+
+func _process(delta: float) -> void:
+	if NetworkManager.is_host():
+		_network_delay -= delta
+		if _network_delay <= 0.0:
+			_network_delay = 0.25
+			_refresh_defense_network()
 	if DisplayServer.get_name().to_lower().contains("headless"):
 		return
-	if InputDeviceManager.ui_modal_open:
+	if InputDeviceManager.is_gameplay_input_blocked():
 		if is_build_mode:
 			set_build_mode(false)
 		return
@@ -189,7 +220,8 @@ func _process(_delta: float) -> void:
 		return
 
 	var pad_zoom_combo_held: bool = InputDeviceManager.is_using_gamepad() and Input.is_action_pressed("scoreboard")
-	if not pad_zoom_combo_held:
+	var sniper_zoom_combo_held: bool = InputDeviceManager.is_using_gamepad() and local_player.is_sniper_ads_active()
+	if not pad_zoom_combo_held and not sniper_zoom_combo_held:
 		if Input.is_action_just_pressed("structure_slot_1"):
 			_select_or_toggle_slot(0)
 			return
@@ -236,10 +268,16 @@ func _select_or_toggle_slot(slot_idx: int) -> void:
 
 
 func set_build_mode(active: bool) -> void:
+	var world := get_tree().get_first_node_in_group(&"match_world") as MatchWorld
+	if active and world != null and world.expedition != null and not world.expedition.can_build():
+		build_feedback.emit(false, &"expedition_core_offline")
+		return
 	is_build_mode = active
 	var local_player: PlayerSoldier = _get_local_player()
 	if local_player != null:
 		local_player.is_build_mode_active = active
+		if not active:
+			local_player.arm_post_build_fire_lock(0.18)
 	_refresh_preview_dimensions()
 	if _preview_root != null:
 		_preview_root.visible = active
@@ -303,8 +341,19 @@ func try_build_structure_server(owner_peer_id: int, structure_id: StringName, wo
 	if _economy_manager == null or _nav_validator == null or _structures_container == null or _map_node == null:
 		return {"success": false, "reason": &"missing_systems"}
 
+	var world := get_tree().get_first_node_in_group(&"match_world") as MatchWorld
+	if world != null and world.expedition != null and not world.expedition.can_build():
+		return {"success": false, "reason": &"expedition_core_offline"}
+
+	if _map_node.layout_variant == BunkerWoods.MAP_ID and not BunkerWoods.can_build_at(world_pos):
+		return {"success": false, "reason": &"woods_build_area"}
 	var snap_res: Dictionary = snap_build_position(world_pos)
 	var snapped_pos: Vector3 = snap_res["pos"]
+	if world != null and world.expedition != null and not ExpeditionLaboratory.is_defense_position(snapped_pos):
+		return {"success": false, "reason": &"expedition_build_area"}
+
+	if _map_node.layout_variant == BunkerWoods.MAP_ID and not BunkerWoods.can_build_at(snapped_pos):
+		return {"success": false, "reason": &"woods_build_area"}
 
 	var nav_check: Dictionary = _nav_validator.can_place_structure(
 		snapped_pos,
@@ -327,12 +376,11 @@ func try_build_structure_server(owner_peer_id: int, structure_id: StringName, wo
 	if not _economy_manager.can_afford(owner_peer_id, eff_cost):
 		return {"success": false, "reason": &"insufficient_scrap"}
 
-	if not _economy_manager.try_spend(owner_peer_id, eff_cost, &"build_%s" % s_data.id):
-		return {"success": false, "reason": &"insufficient_scrap"}
-
 	var packed := load(s_data.scene_path) as PackedScene
 	if packed == null:
 		return {"success": false, "reason": &"scene_load_failed"}
+	if not _economy_manager.try_spend(owner_peer_id, eff_cost, &"build_%s" % s_data.id):
+		return {"success": false, "reason": &"insufficient_scrap"}
 
 	var structure := packed.instantiate() as DefenseStructure
 	var uid: int = _next_structure_uid
@@ -391,7 +439,11 @@ func try_upgrade_structure_by_uid_server(peer_id: int, structure_uid: int) -> Di
 
 
 func try_upgrade_structure_server(peer_id: int, structure: DefenseStructure) -> Dictionary:
-	if structure == null or not structure.can_upgrade():
+	if not NetworkManager.is_host():
+		return {"success": false, "reason": &"not_host"}
+	if not is_instance_valid(structure) or structure.is_queued_for_deletion() or structure.health <= 0.0:
+		return {"success": false, "reason": &"structure_not_found"}
+	if not structure.can_upgrade():
 		return {"success": false, "reason": &"max_level"}
 	var cost: int = structure.get_upgrade_cost()
 	if not _economy_manager.can_afford(peer_id, cost):
@@ -413,13 +465,16 @@ func try_upgrade_structure_server(peer_id: int, structure: DefenseStructure) -> 
 func _process_structure_management_input(local_player: PlayerSoldier) -> void:
 	var dt: float = get_process_delta_time()
 	var using_pad: bool = InputDeviceManager.is_using_gamepad()
+	if using_pad and Input.is_action_pressed("scoreboard"):
+		_y_hold_time = 0.0
+		return
 
 	if local_player.mounted_turret_uid > 0:
 		if using_pad:
 			if (
 				Input.is_action_just_pressed("reload")
 				or Input.is_action_just_pressed("upgrade_structure")
-				or Input.is_action_just_pressed("dash")
+				or Input.is_action_just_pressed("jump")
 			):
 				request_toggle_manual_turret.rpc_id(1)
 		else:
@@ -466,11 +521,15 @@ func _process_structure_management_input(local_player: PlayerSoldier) -> void:
 			_b_hold_time = 0.0
 			_b_hold_triggered = false
 
-		# Toque rapido em [Y] quando perto de torreta sem dano alterna prioridade de foco
-		if Input.is_action_just_pressed("interact"):
+		if Input.is_action_pressed("interact"):
+			_y_hold_time += dt
+		elif Input.is_action_just_released("interact"):
 			var near_s := local_player.find_nearest_turret_for_priority(5.0)
-			if near_s != null and not near_s.needs_repair():
+			if _y_hold_time > 0.0 and _y_hold_time < PlayerSoldier.PAD_INTERACT_HOLD and near_s != null and not near_s.needs_repair():
 				request_cycle_turret_priority.rpc_id(1)
+			_y_hold_time = 0.0
+		else:
+			_y_hold_time = 0.0
 	else:
 		if Input.is_action_just_pressed("toggle_manual_turret"):
 			request_toggle_manual_turret.rpc_id(1)
@@ -627,7 +686,9 @@ func try_dismantle_structure_by_uid_server(peer_id: int, structure_uid: int) -> 
 
 
 func try_dismantle_structure_server(peer_id: int, structure: DefenseStructure) -> Dictionary:
-	if structure == null or structure.health <= 0.0:
+	if not NetworkManager.is_host():
+		return {"success": false, "reason": &"not_host"}
+	if not is_instance_valid(structure) or structure.is_queued_for_deletion() or structure.health <= 0.0:
 		return {"success": false, "reason": &"structure_not_found"}
 	if structure.owner_peer_id != peer_id:
 		return {"success": false, "reason": &"not_owner"}
@@ -680,12 +741,58 @@ func _refresh_preview_dimensions() -> void:
 			cyl.bottom_radius = s_data.attack_range
 
 
+func compute_fps_build_target(local_player: PlayerSoldier) -> Vector3:
+	if local_player == null:
+		return Vector3.ZERO
+	var eye_origin: Vector3 = local_player.global_position + Vector3(0.0, PlayerSoldier.FPS_EYE_HEIGHT, 0.0)
+	var fwd_dir: Vector3 = PlayerSoldier.compute_fps_forward_dir(local_player.fps_yaw_rad, local_player.fps_pitch_rad)
+	var flat_fwd := Vector3(fwd_dir.x, 0.0, fwd_dir.z)
+	if flat_fwd.length_squared() < 0.0001:
+		flat_fwd = Vector3.FORWARD
+	else:
+		flat_fwd = flat_fwd.normalized()
+
+	var target: Vector3 = local_player.global_position + flat_fwd * 8.0
+	var hit_found: bool = false
+	if local_player.is_inside_tree():
+		var w3d := local_player.get_world_3d()
+		if w3d != null and w3d.direct_space_state != null:
+			var q := PhysicsRayQueryParameters3D.create(eye_origin, eye_origin + fwd_dir * 18.0, 1)
+			q.collide_with_areas = false
+			q.collide_with_bodies = true
+			q.exclude = [local_player.get_rid()]
+			var hit_3d: Dictionary = w3d.direct_space_state.intersect_ray(q)
+			if not hit_3d.is_empty():
+				var hit_n: Vector3 = hit_3d.get("normal", Vector3.UP) as Vector3
+				if hit_n.y >= 0.45:
+					target = hit_3d["position"] as Vector3
+					hit_found = true
+
+	if not hit_found:
+		var floor_plane := Plane(Vector3.UP, local_player.global_position.y)
+		var plane_hit: Variant = floor_plane.intersects_ray(eye_origin, fwd_dir)
+		if plane_hit is Vector3:
+			var ph := plane_hit as Vector3
+			if (ph - eye_origin).dot(fwd_dir) > 0.0:
+				target = ph
+
+	var flat_off := Vector3(target.x - local_player.global_position.x, 0.0, target.z - local_player.global_position.z)
+	var hdist: float = flat_off.length()
+	if hdist < 0.05:
+		flat_off = flat_fwd * 4.0
+	elif hdist < 2.6:
+		flat_off = flat_off.normalized() * 2.6
+	elif hdist > 14.0:
+		flat_off = flat_off.normalized() * 14.0
+	return Vector3(local_player.global_position.x + flat_off.x, target.y, local_player.global_position.z + flat_off.z)
+
+
 func _update_preview_transform(local_player: PlayerSoldier) -> void:
 	var s_data: StructureData = get_selected_structure_data()
 	if _preview_root == null or s_data == null or _map_node == null:
 		return
 
-	var target: Vector3 = local_player.get_aim_world_position()
+	var target: Vector3 = compute_fps_build_target(local_player) if local_player.is_fps_mode() else local_player.get_aim_world_position()
 	var offset: Vector3 = target - local_player.global_position
 	offset.y = 0.0
 	if offset.length() > 14.0:
@@ -709,10 +816,19 @@ func _update_preview_transform(local_player: PlayerSoldier) -> void:
 		)
 		nav_ok = bool(check.get("valid", false))
 
-	_preview_valid = under_cap and has_money and nav_ok
+	var within_defense_area: bool = _map_node.layout_variant != ExpeditionLaboratory.MAP_ID or ExpeditionLaboratory.is_defense_position(_preview_pos)
+	if _map_node.layout_variant == BunkerWoods.MAP_ID:
+		within_defense_area = BunkerWoods.can_build_at(target) and BunkerWoods.can_build_at(_preview_pos)
+	_preview_valid = under_cap and has_money and nav_ok and within_defense_area
 	if _preview_mat != null:
 		if _preview_valid:
-			_preview_mat.albedo_color = Color(0.15, 1.0, 0.72, 0.55) if bool(snap_res["snapped_to_pad"]) else Color(0.2, 0.95, 0.45, 0.45)
+			if s_data.supports_manual_control and has_bastion_at(_preview_pos):
+				_preview_mat.albedo_color = Color(0.23, 0.83, 1.0, 0.56)
+			elif bool(snap_res["snapped_to_pad"]):
+				var pulse: float = 0.48 + 0.16 * (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01))
+				_preview_mat.albedo_color = Color(0.18, 1.0, 0.78, pulse)
+			else:
+				_preview_mat.albedo_color = Color(0.2, 0.95, 0.45, 0.45)
 		else:
 			_preview_mat.albedo_color = Color(1.0, 0.25, 0.25, 0.45)
 

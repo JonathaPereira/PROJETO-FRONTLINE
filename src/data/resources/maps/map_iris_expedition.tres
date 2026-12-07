@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="MapData" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://src/data/schemas/map_data.gd" id="1_map"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/iris_siege_1.tres" id="siege1"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/iris_siege_2.tres" id="siege2"]
+[ext_resource type="Resource" path="res://src/data/resources/waves/iris_siege_3.tres" id="siege3"]
+
+[resource]
+script = ExtResource("1_map")
+id = &"iris_expedition"
+display_name = "Expedição — Setor Íris"
+scene_path = "res://src/maps/outpost_alpha.tscn"
+waves = Array[Resource("res://src/data/schemas/wave_data.gd")]([ExtResource("siege1"), ExtResource("siege2"), ExtResource("siege3")])
+bounds_size = Vector2(128.0, 128.0)
+core_max_shield = 250.0
+core_shield_regen_delay = 5.0
+core_shield_regen_rate = 25.0
+core_max_hull = 520.0
+starting_scrap_per_player = 35

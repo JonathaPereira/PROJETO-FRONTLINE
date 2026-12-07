@@ -12,10 +12,8 @@ var _pulse_spin_timer: float = 0.0
 func _on_structure_ready() -> void:
 	if structure_data == null:
 		structure_data = load("res://src/data/resources/structures/freeze_turret.tres") as StructureData
-		if structure_data != null:
-			max_health = structure_data.max_health
-			health = max_health
-	target_priority = TargetPriority.NEAREST
+	if NetworkManager.is_host():
+		target_priority = TargetPriority.NEAREST
 	if not DisplayServer.get_name().to_lower().contains("headless") and turret_head != null:
 		_build_cryo_visual_rig()
 
@@ -45,23 +43,8 @@ func _build_cryo_visual_rig() -> void:
 		cr.rotation = Vector3(0.32, ang, 0.18)
 		_cryo_crystal_ring.add_child(cr)
 
-	var mist := CPUParticles3D.new()
-	mist.position = Vector3(0.0, 0.25, 0.0)
-	mist.amount = 14
-	mist.lifetime = 0.95
-	mist.direction = Vector3(0.0, 1.0, 0.0)
-	mist.spread = 75.0
-	mist.initial_velocity_min = 0.8
-	mist.initial_velocity_max = 1.9
-	mist.gravity = Vector3(0.0, -0.4, 0.0)
-	var m_box := BoxMesh.new()
-	m_box.size = Vector3(0.11, 0.11, 0.11)
-	var m_mat := StandardMaterial3D.new()
-	m_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m_mat.albedo_color = Color(0.68, 0.96, 1.0, 0.85)
-	m_box.material = m_mat
-	mist.mesh = m_box
-	turret_head.add_child(mist)
+	_vapor = make_mist(turret_head, Color(0.55, 0.94, 1.0, 0.35))
+	_vapor.position.y = 0.53
 
 
 func _process(delta: float) -> void:
@@ -70,6 +53,8 @@ func _process(delta: float) -> void:
 		return
 	if _pulse_spin_timer > 0.0:
 		_pulse_spin_timer = maxf(0.0, _pulse_spin_timer - delta)
+	if _vapor != null:
+		_vapor.emitting = _pulse_spin_timer > 0.0
 	var spin_mult: float = 3.2 if (_pulse_spin_timer > 0.0 or overclock_remaining > 0.0) else 1.0
 	if _cryo_crystal_ring != null:
 		_cryo_crystal_ring.rotation.y += delta * 2.2 * spin_mult
@@ -80,7 +65,8 @@ func _tick_structure_behavior(delta: float) -> void:
 	if operator_peer_id > 0:
 		_tick_manual_control(delta)
 		return
-	turret_yaw += delta * (1.8 if overclock_remaining <= 0.0 else 3.2)
+	_yaw_speed = move_toward(_yaw_speed, 1.8 if overclock_remaining <= 0.0 else 3.2, 4.5 * delta)
+	turret_yaw = wrapf(turret_yaw + _yaw_speed * delta, -PI, PI)
 	if _fire_cooldown > 0.0:
 		return
 
@@ -104,7 +90,7 @@ func _tick_structure_behavior(delta: float) -> void:
 
 		hit_any = true
 		hit_positions.append(enemy.global_position)
-		enemy.apply_slow(SLOW_SPEED_MULTIPLIER, SLOW_DURATION)
+		enemy.apply_slow(SLOW_SPEED_MULTIPLIER, SLOW_DURATION, true)
 		if shock:
 			enemy.apply_shock(2.5, owner_peer_id)
 		enemy.apply_damage(dmg, owner_peer_id, &"turret")
@@ -120,10 +106,7 @@ func _tick_manual_control(delta: float) -> void:
 		operator_peer_id = 0
 		return
 	var aim_pos: Vector3 = op.get_aim_world_position()
-	var aim_vec: Vector3 = aim_pos - global_position
-	aim_vec.y = 0.0
-	if aim_vec.length_squared() > 0.001:
-		turret_yaw = lerp_angle(turret_yaw, atan2(aim_vec.x, aim_vec.z), minf(1.0, delta * 18.0))
+	track_point(aim_pos, delta, true)
 	if op.input_state != null and op.input_state.is_firing and _fire_cooldown <= 0.0:
 		_fire_manual_pulse()
 
@@ -146,7 +129,7 @@ func _fire_manual_pulse() -> void:
 		if not _has_line_of_sight(enemy):
 			continue
 		hit_positions.append(enemy.global_position)
-		enemy.apply_slow(SLOW_SPEED_MULTIPLIER * 0.85, SLOW_DURATION + 1.0)
+		enemy.apply_slow(SLOW_SPEED_MULTIPLIER * 0.85, SLOW_DURATION + 1.0, true)
 		if shock:
 			enemy.apply_shock(3.0, operator_peer_id)
 		enemy.apply_damage(dmg, operator_peer_id, &"weapon")
@@ -159,6 +142,7 @@ func _spawn_freeze_pulse_rpc(pos: Vector3, radius: float, target_positions: Arra
 	_pulse_spin_timer = 0.42
 	if DisplayServer.get_name().to_lower().contains("headless"):
 		return
+	AudioManager.play_sfx_3d(&"turret_cryo", pos + Vector3.UP * 0.75, 0.065)
 	var parent_node: Node = get_parent()
 	if parent_node != null:
 		var cryo := CryoWaveVFX.new()

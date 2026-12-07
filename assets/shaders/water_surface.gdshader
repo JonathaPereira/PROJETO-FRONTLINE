@@ -48,17 +48,19 @@ void fragment() {
 		vec2 p = UV * 2.0 - 1.0;
 		float warp = (noise2d(v_world_pos.xz * 0.45) - 0.5) * 0.34;
 		float rad = length(p) + warp;
-		float mask = 1.0 - smoothstep(0.66, 0.95, rad);
-		shore_foam = smoothstep(0.55, 0.72, rad) * (1.0 - smoothstep(0.75, 0.95, rad));
+		float aa = min(fwidth(rad), 0.08);
+		float mask = 1.0 - smoothstep(0.67, 0.99 + aa, rad);
+		shore_foam = smoothstep(0.57, 0.73, rad) * (1.0 - smoothstep(0.76, 0.99 + aa, rad));
+		shore_foam *= smoothstep(0.34, 0.72, noise2d(v_world_pos.xz * 0.78));
 		organic_alpha = alpha_val * mask;
 	}
 
 	vec3 col = mix(deep_color, shallow_color, clamp(0.35 + n1 * 0.55, 0.0, 1.0));
-	col = mix(col, foam_color, clamp(crest * 0.40 + shore_foam * 0.55, 0.0, 1.0));
+	col = mix(col, foam_color, clamp(crest * 0.25 + shore_foam * 0.36, 0.0, 1.0));
 	ALBEDO = col;
-	ROUGHNESS = 0.14;
+	ROUGHNESS = mix(0.24, 0.62, shore_foam);
 	METALLIC = 0.08;
-	SPECULAR = 0.72;
+	SPECULAR = 0.42;
 	ALPHA = organic_alpha;
-	EMISSION = foam_color * (crest * 0.06 + shore_foam * 0.08);
+	EMISSION = foam_color * (crest * 0.012 + shore_foam * 0.025);
 }

@@ -3,6 +3,20 @@ extends RefCounted
 ## Contêiner de modificadores e tags de sinergia por jogador (ou global de equipe),
 ## calculando atributos em ordem determinística: Flat -> Soma Percentual -> Multiplicadores.
 
+const STAT_FACTOR_LIMITS := {
+	&"weapon": {
+		&"damage_mult": Vector2(0.7, 1.65),
+		&"fire_rate_mult": Vector2(0.7, 1.45),
+		&"reload_speed_mult": Vector2(0.7, 1.55),
+		&"mag_size_mult": Vector2(1.0, 1.85),
+		&"aoe_radius_mult": Vector2(1.0, 1.60),
+		&"crit_mult": Vector2(1.0, 1.75),
+	},
+	&"turret": {&"damage_mult": Vector2(0.7, 1.45), &"fire_rate_mult": Vector2(0.7, 1.35), &"overload_cd_mult": Vector2(0.52, 1.0), &"range_mult": Vector2(0.7, 1.50), &"max_hp_mult": Vector2(0.7, 1.70)},
+	&"player": {&"dash_cd_mult": Vector2(0.55, 1.0), &"damage_taken_mult": Vector2(0.65, 1.5), &"move_speed_mult": Vector2(0.75, 1.27), &"scrap_gain_mult": Vector2(0.7, 1.35)},
+	&"core": {&"max_shield_flat": Vector2(1.0, 1.45), &"shield_regen_mult": Vector2(1.0, 1.5)},
+}
+
 var active_tags: Dictionary = {} # StringName -> bool
 var card_stacks: Dictionary = {} # StringName -> int
 var acquired_card_ids: Array[StringName] = []
@@ -32,7 +46,7 @@ func get_card_stacks(card_id: StringName) -> int:
 
 
 func apply_card(card: CardData) -> void:
-	if card == null:
+	if card == null or (card.max_stacks > 0 and get_card_stacks(card.id) >= card.max_stacks):
 		return
 	card_stacks[card.id] = get_card_stacks(card.id) + 1
 	acquired_card_ids.append(card.id)
@@ -64,5 +78,11 @@ func compute(domain: StringName, stat_key: StringName, base_value: float) -> flo
 			StatModifierData.Operation.MULTIPLY:
 				mult_factor *= mod.value
 
-	var value: float = (base_value + flat_bonus) * maxf(0.15, 1.0 + pct_bonus) * mult_factor
-	return value
+	var limits: Dictionary = STAT_FACTOR_LIMITS.get(domain, {})
+	var multiplier: float = maxf(0.15, 1.0 + pct_bonus) * mult_factor
+	if limits.has(stat_key):
+		var bounds: Vector2 = limits[stat_key]
+		multiplier = clampf(multiplier, bounds.x, bounds.y)
+	if domain == &"weapon" and stat_key == &"pierce_count":
+		flat_bonus = minf(flat_bonus, 2.0)
+	return (base_value + flat_bonus) * multiplier

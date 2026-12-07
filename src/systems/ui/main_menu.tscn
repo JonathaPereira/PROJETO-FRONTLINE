@@ -1,0 +1,149 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/systems/ui/main_menu.gd" id="1_main_menu"]
+
+[node name="MainMenu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_main_menu")
+
+[node name="BackdropViewportContainer" type="SubViewportContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+stretch = true
+
+[node name="SubViewport" type="SubViewport" parent="BackdropViewportContainer"]
+handle_input_locally = false
+size = Vector2i(1280, 720)
+render_target_update_mode = 4
+
+[node name="AtmosphereTint" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.02, 0.03, 0.03, 0.16)
+
+[node name="LeftSidebar" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.042
+anchor_top = 0.0
+anchor_right = 0.295
+anchor_bottom = 1.0
+grow_vertical = 2
+
+[node name="SidebarVBox" type="VBoxContainer" parent="LeftSidebar"]
+layout_mode = 2
+theme_override_constants/separation = 22
+
+[node name="TopAccent" type="ColorRect" parent="LeftSidebar/SidebarVBox"]
+custom_minimum_size = Vector2(0, 2)
+layout_mode = 2
+color = Color(0.85098, 0.607843, 0.219608, 0.65)
+
+[node name="HeaderBox" type="VBoxContainer" parent="LeftSidebar/SidebarVBox"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="LogoRect" type="TextureRect" parent="LeftSidebar/SidebarVBox/HeaderBox"]
+custom_minimum_size = Vector2(0, 96)
+layout_mode = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="TitleTopLabel" type="Label" parent="LeftSidebar/SidebarVBox/HeaderBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "PROJETO"
+horizontal_alignment = 1
+
+[node name="TitleMainLabel" type="Label" parent="LeftSidebar/SidebarVBox/HeaderBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 42
+text = "FRONTLINE"
+horizontal_alignment = 1
+
+[node name="LogoUnderline" type="ColorRect" parent="LeftSidebar/SidebarVBox/HeaderBox"]
+custom_minimum_size = Vector2(0, 2)
+layout_mode = 2
+color = Color(0.85098, 0.607843, 0.219608, 0.45)
+
+[node name="SpacerTop" type="Control" parent="LeftSidebar/SidebarVBox"]
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+
+[node name="ButtonsVBox" type="VBoxContainer" parent="LeftSidebar/SidebarVBox"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="CoopButton" type="Button" parent="LeftSidebar/SidebarVBox/ButtonsVBox"]
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "COOPERATIVO"
+
+[node name="MultiButton" type="Button" parent="LeftSidebar/SidebarVBox/ButtonsVBox"]
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "MULTIPLAYER"
+
+[node name="SettingsButton" type="Button" parent="LeftSidebar/SidebarVBox/ButtonsVBox"]
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "CONFIGURAÇÕES"
+
+[node name="QuitButton" type="Button" parent="LeftSidebar/SidebarVBox/ButtonsVBox"]
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "SAIR"
+
+[node name="SpacerBottom" type="Control" parent="LeftSidebar/SidebarVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="FooterBox" type="VBoxContainer" parent="LeftSidebar/SidebarVBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="FooterLine" type="ColorRect" parent="LeftSidebar/SidebarVBox/FooterBox"]
+custom_minimum_size = Vector2(0, 1)
+layout_mode = 2
+color = Color(1, 1, 1, 0.14)
+
+[node name="RankLabel" type="Label" parent="LeftSidebar/SidebarVBox/FooterBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "SOLDADO  •  PATENTE 01"
+horizontal_alignment = 1
+
+[node name="RightPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.445
+anchor_top = 0.08
+anchor_right = 0.958
+anchor_bottom = 0.915
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="RightRoot" type="VBoxContainer" parent="RightPanel"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3

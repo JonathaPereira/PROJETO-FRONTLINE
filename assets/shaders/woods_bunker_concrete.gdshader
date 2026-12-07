@@ -24,7 +24,8 @@ void fragment() {
 	vec3 moss = tri_rgb(moss_tex, world_pos * 0.48, blend);
 	float mottling = sin(world_pos.x * 1.47 + sin(world_pos.y * 1.9) + cos(world_pos.z * 1.38)) * 0.13;
 	mottling += sin(world_pos.z * 0.86 + world_pos.y * 2.3 - world_pos.x) * 0.13;
-	float moisture = smoothstep(0.22, 0.67, max(n.y, 0.0) * 0.62 + mottling + (0.34 - concrete.r) * 0.62);
+	float seepage = smoothstep(7.8, 10.8, world_pos.y) * 0.26;
+	float moisture = smoothstep(0.17, 0.65, max(n.y, 0.0) * 0.60 + mottling + seepage + (0.35 - concrete.r) * 0.70);
 	ALBEDO = mix(concrete * vec3(0.77, 0.78, 0.69), moss * vec3(0.72, 0.88, 0.54), moisture);
 	ROUGHNESS = mix(tri_rgb(rough_tex, world_pos * 0.41, blend).r, 0.90, moisture);
 }

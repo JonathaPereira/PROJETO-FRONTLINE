@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CardData" load_steps=5 format=3]
+[gd_resource type="Resource" script_class="CardData" load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://src/data/schemas/card_data.gd" id="1_card"]
 [ext_resource type="Script" path="res://src/data/schemas/stat_modifier_data.gd" id="2_mod"]
@@ -21,15 +21,22 @@ value = 1.0
 granted_tags = Array[StringName]([])
 required_tags = Array[StringName]([])
 
+[sub_resource type="Resource" id="Resource_recoil"]
+script = ExtResource("2_mod")
+target_domain = &"weapon"
+stat_key = &"recoil_mult"
+operation = 1
+value = -0.16
+
 [resource]
 script = ExtResource("1_card")
 id = &"card_precision_optics"
 display_name = "Ótica de Precisão"
-description = "+20% de dano de arma e +1 perfuração adicional nos disparos."
+description = "+20% de dano, +1 perfuração e 16% menos recuo."
 category = 0
 rarity = 2
 synergy_tags = Array[StringName]([&"pierce"])
 required_tags = Array[StringName]([])
-modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1"), SubResource("Resource_mod2")])
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_mod1"), SubResource("Resource_mod2"), SubResource("Resource_recoil")])
 max_stacks = 2
 drop_weight = 0.66

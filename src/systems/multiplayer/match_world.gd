@@ -14,7 +14,6 @@ const SPAWN_ARRIVAL_VFX_SCRIPT: Script = preload("res://src/systems/combat/spawn
 const HORDE_BIOME_CIRCUIT: Array[StringName] = [
 	&"outpost_alpha",
 	&"coastal_rig",
-	&"dense_forest",
 	&"canyon_depot",
 	&"lava_caldera",
 ]
@@ -335,6 +334,21 @@ func spawn_floating_text_server(world_pos: Vector3, text_value: String, color: C
 	_spawn_floating_text_rpc.rpc(world_pos, text_value, color, compact)
 
 
+func show_enemy_damage_server(peer: int, world_pos: Vector3, amount: float, kind: StringName, critical: bool) -> void:
+	if not NetworkManager.is_host() or not _is_peer_reachable(peer):
+		return
+	var digits: String = str(maxi(1, roundi(amount)))
+	var caption: String = "CRÍT %s" % digits if critical else digits
+	var tint := Color(1.0, 0.76, 0.30) if critical else Color(0.94, 0.97, 1.0)
+	if kind == &"explosion":
+		caption = "EXP %s" % digits
+		tint = Color(1.0, 0.63, 0.29)
+	elif kind == &"mine":
+		caption = "MINA %s" % digits
+		tint = Color(0.38, 0.97, 0.78)
+	_spawn_floating_text_rpc.rpc_id(peer, world_pos, caption, tint, true)
+
+
 func spawn_wave_supply_drops() -> void:
 	if not NetworkManager.is_host() or loot_container == null or map_root == null:
 		return
@@ -581,7 +595,15 @@ func _spawn_explosion_vfx_rpc(world_pos: Vector3, radius: float, color: Color, e
 func trigger_spawn_arrival_server(world_pos: Vector3, entry_mode: int, enemy_id: StringName = &"") -> void:
 	if not NetworkManager.is_host():
 		return
-	_spawn_enemy_arrival_fx_rpc.rpc(world_pos, entry_mode, String(enemy_id))
+	if entry_mode == SpawnArrivalVFX.EntryMode.TEMPORAL_RIFT:
+		_spawn_temporal_rift_rpc.rpc(world_pos)
+	else:
+		_spawn_enemy_arrival_fx_rpc.rpc(world_pos, entry_mode, String(enemy_id))
+
+
+@rpc("authority", "call_local", "reliable")
+func _spawn_temporal_rift_rpc(world_pos: Vector3) -> void:
+	_spawn_enemy_arrival_fx_rpc(world_pos, SpawnArrivalVFX.EntryMode.TEMPORAL_RIFT, "")
 
 
 @rpc("authority", "call_local", "unreliable")
@@ -796,7 +818,7 @@ func spawn_stage_portal_for_test(target_map_id: StringName = &"") -> StagePortal
 	var next_id: StringName = target_map_id if not target_map_id.is_empty() else _get_next_circuit_map_id()
 	_pending_portal_next_map = next_id
 	_pending_portal_mid_stage = true
-	var portal_pos := Vector3(0.0, 0.0, 7.2)
+	var portal_pos: Vector3 = _stage_portal_position()
 	var next_name: String = str(MAP_DISPLAY_NAMES.get(next_id, "Próximo Setor"))
 	_spawn_stage_portal_rpc.rpc(portal_pos, String(next_id), next_name)
 	return _active_portal
@@ -808,9 +830,13 @@ func _on_stage_portal_requested(_completed_stage_idx: int, is_mid_stage: bool) -
 	var next_id: StringName = _get_next_circuit_map_id()
 	_pending_portal_next_map = next_id
 	_pending_portal_mid_stage = is_mid_stage
-	var portal_pos := Vector3(0.0, 0.0, 7.2)
+	var portal_pos: Vector3 = _stage_portal_position()
 	var next_name: String = str(MAP_DISPLAY_NAMES.get(next_id, "Próximo Setor"))
 	_spawn_stage_portal_rpc.rpc(portal_pos, String(next_id), next_name)
+
+
+func _stage_portal_position() -> Vector3:
+	return BunkerWoods.PORTAL_POSITION if selected_map_id == BunkerWoods.MAP_ID else Vector3(0, 0, 7.2)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -876,6 +902,7 @@ func _begin_stage_transition_sequence(next_map_id: StringName, is_mid_stage: boo
 				p.global_position = sp
 				p.velocity = Vector3.ZERO
 				p.heal_health(p.max_health * 0.50)
+			p.reset_physics_interpolation()
 
 	if core_machine != null and map_data != null:
 		core_machine.initialize_from_map_data(map_data)
@@ -925,6 +952,9 @@ func _apply_biome_swap_rpc(next_map_id_str: String, _stage_num: int) -> void:
 		_active_portal = null
 	if map_root != null:
 		map_root.apply_layout_variant(next_id)
+		if core_machine != null:
+			core_machine.global_position = map_root.core_spawn_position
+			core_machine.reset_physics_interpolation()
 		sync_interior_roof_for_local_camera()
 		if nav_validator != null:
 			nav_validator.initialize(map_root.static_obstacle_rects, map_root.core_spawn_position, map_root.map_half_extent,

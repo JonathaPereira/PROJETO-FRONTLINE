@@ -133,8 +133,8 @@ func _prepare_siege_strike() -> void:
 	_warn_attack(_strike_center, _strike_radius, _strike_left, tint)
 
 
-func apply_damage(amount: float, attacker_peer_id: int = 0, source_type: StringName = &"weapon", is_critical: bool = false, direct_impact: bool = false) -> void:
-	super.apply_damage(amount, attacker_peer_id, source_type, is_critical, direct_impact)
+func apply_damage(amount: float, attacker_peer_id: int = 0, source_type: StringName = &"weapon", is_critical: bool = false, direct_impact: bool = false, feedback: StringName = &"") -> void:
+	super.apply_damage(amount, attacker_peer_id, source_type, is_critical, direct_impact, feedback)
 	if not NetworkManager.is_host() or _is_dead:
 		return
 	if boss_phase == 1 and health > 0.0 and health < max_health * 0.55:

@@ -35,6 +35,12 @@ func _ready() -> void:
 	elif _role == "woods_client":
 		_create_woods_app()
 		_run_client_suite()
+	elif _role == "quality_combat":
+		_run_quality_combat()
+	elif _role == "menu_visual":
+		_run_main_menu_visual_showcase()
+	elif _role == "water_visual":
+		_run_water_swimming_visual_showcase()
 	else:
 		_run_client_suite()
 
@@ -1130,7 +1136,6 @@ func _capture_sp18_deadzone_gtfo(world: MatchWorld, player: PlayerSoldier, shot_
 
 	if world.hud_ui.minimap != null:
 		world.hud_ui.minimap.trigger_bio_scanner_pulse(false)
-		world.hud_ui.minimap._bio_pulse_progress = 0.52
 
 	_aim_fortress_closeup(player, Vector3(-5.0, 0.0, -5.5), Vector3(-1.0, 1.35, -13.8))
 	if player.fps_viewmodel_rig != null:
@@ -1505,6 +1510,278 @@ func _verify_sp20_expedition_core_and_chrono(world: MatchWorld) -> void:
 		_assert_true(warp.is_warping and warp.visible, "T88: ChronoWarpOverlay inicia animacao de viagem no tempo")
 		warp.stop_warp()
 		_assert_true(not warp.is_warping and not warp.visible, "T88: ChronoWarpOverlay encerra limpeza corretamente")
+
+
+func _verify_sp21_main_menu_and_settings() -> void:
+	# T89: Tela Inicial (MainMenu) + Fundo 3D Floresta/Bunker com DoF + SettingsManager (user://settings.cfg)
+	_assert_true(SettingsManager != null, "T89: Autoload SettingsManager disponivel")
+	if SettingsManager == null:
+		return
+
+	var prev_path: String = SettingsManager.config_path
+	var test_cfg_path: String = "user://settings_t89_test.cfg"
+	SettingsManager.set_config_path_for_test(test_cfg_path)
+
+	# Salvar e recarregar todas as 4 secoes em ConfigFile
+	SettingsManager.set_quality(2, false)
+	SettingsManager.set_resolution(2, false)
+	SettingsManager.set_window_mode(1, false)
+	SettingsManager.set_vsync(false, false)
+	SettingsManager.set_master_volume(0.62, false)
+	SettingsManager.set_sfx_volume(0.74, false)
+	SettingsManager.set_music_volume(0.41, false)
+	SettingsManager.set_mouse_sensitivity(38, false)
+	SettingsManager.set_invert_y(true, false)
+
+	var ev_k := InputEventKey.new()
+	ev_k.physical_keycode = KEY_K
+	var had_joy: bool = false
+	for ev0: InputEvent in InputMap.action_get_events(&"reload"):
+		if ev0 is InputEventJoypadButton or ev0 is InputEventJoypadMotion:
+			had_joy = true
+	_assert_true(SettingsManager.rebind_action(&"reload", ev_k, false), "T89: Rebind de acao reload no InputMap")
+	var still_has_joy: bool = false
+	for ev1: InputEvent in InputMap.action_get_events(&"reload"):
+		if ev1 is InputEventJoypadButton or ev1 is InputEventJoypadMotion:
+			still_has_joy = true
+	_assert_true((not had_joy) or still_has_joy, "T89: Rebind de teclado preserva eventos de Gamepad Xbox")
+	_assert_true(SettingsManager.get_action_binding_text(&"reload") == "K", "T89: Label de tecla remapeada atualizada para K")
+
+	# Valida remapeamento de controles taticos completos (lanterna, agachar, entrar/elevar torreta) + Xbox
+	var ev_flash := InputEventKey.new()
+	ev_flash.physical_keycode = KEY_O
+	_assert_true(SettingsManager.rebind_action(&"toggle_flashlight", ev_flash, false), "T89: Rebind de Lanterna Tatica (PC)")
+	var ev_xb_turret := InputEventJoypadButton.new()
+	ev_xb_turret.button_index = JOY_BUTTON_Y
+	_assert_true(SettingsManager.rebind_xbox_action(&"toggle_manual_turret", ev_xb_turret, false), "T89: Rebind de Entrar na Torreta (Controle Xbox)")
+	_assert_true(SettingsManager.get_xbox_binding_text(&"toggle_manual_turret") == "Y", "T89: Label Xbox atualizada para Y")
+	_assert_true(SettingsManager.get_action_binding_text(&"toggle_manual_turret") == "G", "T89: Rebind Xbox preserva tecla PC G intacta")
+	_assert_true(SettingsManager.save_settings(), "T89: SettingsManager salva user://settings_t89_test.cfg")
+
+	# Altera em memoria e recarrega do disco para validar persistencia real
+	SettingsManager.quality_index = 0
+	SettingsManager.mouse_sensitivity = 10
+	SettingsManager.invert_y = false
+	SettingsManager.reset_controls_to_default(false)
+	_assert_true(SettingsManager.load_settings(), "T89: SettingsManager recarrega ConfigFile salvo")
+	_assert_true(SettingsManager.quality_index == 2 and SettingsManager.resolution_index == 2 and not SettingsManager.vsync_enabled, "T89: Secao [graphics] persistida corretamente")
+	_assert_true(absf(SettingsManager.master_volume - 0.62) < 0.02 and absf(SettingsManager.sfx_volume - 0.74) < 0.02 and absf(SettingsManager.music_volume - 0.41) < 0.02, "T89: Secao [audio] persistida corretamente")
+	_assert_true(SettingsManager.mouse_sensitivity == 38 and SettingsManager.invert_y, "T89: Secao [sensitivity] persistida corretamente")
+	_assert_true(SettingsManager.get_action_binding_text(&"reload") == "K" and SettingsManager.get_action_binding_text(&"toggle_flashlight") == "O", "T89: Secao [controls] PC persistida e reaplicada no InputMap")
+	_assert_true(SettingsManager.get_xbox_binding_text(&"toggle_manual_turret") == "Y", "T89: Secao [controls_xbox] persistida e reaplicada no InputMap")
+
+	# Restaura controles padrao e limpa arquivo temporario de teste
+	SettingsManager.reset_controls_to_default(false)
+	SettingsManager.set_invert_y(false, false)
+	SettingsManager.set_mouse_sensitivity(26, false)
+	SettingsManager.set_quality(3, false)
+	SettingsManager.set_vsync(true, false)
+	SettingsManager.set_config_path_for_test(prev_path)
+	if FileAccess.file_exists(test_cfg_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_cfg_path))
+
+	# Verifica cena MainMenu e cena 3D MainMenuBackdrop3D (zero OmniLight3D + CameraAttributesPractical DoF)
+	var mm_ps := load("res://src/systems/ui/main_menu.tscn") as PackedScene
+	_assert_true(mm_ps != null, "T89: main_menu.tscn carregado")
+	if mm_ps != null:
+		var mm := mm_ps.instantiate() as MainMenu
+		mm.embed_backdrop_3d = false
+		add_child(mm)
+		_assert_true(
+			mm.btn_coop != null and mm.btn_multi != null and mm.btn_settings != null and mm.btn_quit != null,
+			"T89: MainMenu possui botoes COOPERATIVO, MULTIPLAYER, CONFIGURACOES e SAIR"
+		)
+		_assert_true(not mm.settings_panel.visible, "T89: Painel de configuracoes inicia fechado")
+		mm.toggle_settings()
+		_assert_true(mm.settings_panel.visible, "T89: Painel de configuracoes abre ao acionar CONFIGURACOES")
+		mm.select_settings_tab(1)
+		_assert_true(mm.page_audio.visible and not mm.page_graphics.visible, "T89: Aba AUDIO alterna corretamente")
+		mm.select_settings_tab(3)
+		_assert_true(mm.page_controls.visible and mm.controls_list.get_child_count() >= SettingsManager.REMAPPABLE_ACTIONS.size(), "T89: Aba CONTROLES lista todas as acoes PC e Xbox por categoria")
+		mm.open_section(&"coop")
+		_assert_true(mm.right_panel.visible and mm._coop_view.visible, "T89: Painel unificado COOPERATIVO abre no MainMenu sem exibir Lobby antigo")
+		mm.open_section(&"multi")
+		_assert_true(mm.right_panel.visible and mm._multi_view.visible, "T89: Painel unificado MULTIPLAYER abre no MainMenu sem exibir Lobby antigo")
+		mm.close_settings()
+		_assert_true(not mm.settings_panel.visible, "T89: Painel de configuracoes fecha corretamente")
+		mm.queue_free()
+
+	var bg_ps := load("res://src/maps/main_menu_backdrop_3d.tscn") as PackedScene
+	_assert_true(bg_ps != null, "T89: main_menu_backdrop_3d.tscn carregado")
+	if bg_ps != null:
+		var bg := bg_ps.instantiate() as MainMenuBackdrop3D
+		add_child(bg)
+		_assert_true(bg.find_children("*", "OmniLight3D", true, false).size() == 0, "T89: MainMenuBackdrop3D possui zero OmniLight3D")
+		if not DisplayServer.get_name().to_lower().contains("headless"):
+			var ca := bg.camera_3d.attributes as CameraAttributesPractical
+			_assert_true(ca != null and ca.dof_blur_far_enabled, "T89: MainMenuBackdrop3D usa CameraAttributesPractical com dof_blur_far_enabled")
+		bg.queue_free()
+
+
+func _run_main_menu_visual_showcase() -> void:
+	var dir_abs: String = ProjectSettings.globalize_path(_showcase_dir)
+	DirAccess.make_dir_recursive_absolute(dir_abs)
+	var main_ps := load("res://src/main.tscn") as PackedScene
+	var app := main_ps.instantiate() as Main
+	add_child(app)
+	await _wait_seconds(0.65)
+	_verify_sp21_main_menu_and_settings()
+
+	var vp := get_viewport()
+	var mm: MainMenu = app._current_main_menu
+	_assert_true(mm != null and mm.visible, "MENU_VISUAL: MainMenu visivel no boot da cena Main")
+	if mm != null and vp != null:
+		await _wait_seconds(0.25)
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(dir_abs + "/showcase_main_menu_home.png")
+		print("SAVED_MAIN_MENU_HOME")
+
+		mm.open_section(&"coop")
+		await _wait_seconds(0.25)
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(dir_abs + "/showcase_main_menu_coop.png")
+		print("SAVED_MAIN_MENU_COOP")
+
+		mm.open_section(&"multi")
+		await _wait_seconds(0.25)
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(dir_abs + "/showcase_main_menu_multi.png")
+		print("SAVED_MAIN_MENU_MULTI")
+
+		mm.open_settings(0)
+		await _wait_seconds(0.32)
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(dir_abs + "/showcase_main_menu_graphics.png")
+		print("SAVED_MAIN_MENU_GRAPHICS")
+
+		mm.select_settings_tab(1)
+		await _wait_seconds(0.15)
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(dir_abs + "/showcase_main_menu_audio.png")
+		print("SAVED_MAIN_MENU_AUDIO")
+
+		mm.select_settings_tab(2)
+		await _wait_seconds(0.15)
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(dir_abs + "/showcase_main_menu_sensitivity.png")
+		print("SAVED_MAIN_MENU_SENSITIVITY")
+
+		mm.select_settings_tab(3)
+		await _wait_seconds(0.15)
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(dir_abs + "/showcase_main_menu_controls.png")
+		print("SAVED_MAIN_MENU_CONTROLS")
+
+	app.queue_free()
+	await _wait_seconds(0.1)
+	if _failures.is_empty():
+		print("MENU_VISUAL_PASSED")
+		get_tree().quit(0)
+	else:
+		print("MENU_VISUAL_FAILED")
+		get_tree().quit(1)
+
+
+func _verify_sp22_swimming_and_coastal_rework(world: MatchWorld, player: PlayerSoldier) -> void:
+	# T90: WaterVolume modular + Nado/Mergulho 3D + Oxigenio + Rework coastal_rig (foso 2m ao redor da Ilha do CORE)
+	var coast_ps := load("res://src/maps/outpost_alpha.tscn") as PackedScene
+	var coast_map := coast_ps.instantiate() as OutpostAlphaMap
+	coast_map.layout_variant = &"coastal_rig"
+	add_child(coast_map)
+	var wv := coast_map.geometry_root.get_node_or_null("CentralMoatWater") as WaterVolume
+	_assert_true(wv != null, "T90: coastal_rig possui CentralMoatWater (WaterVolume modular)")
+	if wv != null:
+		var depth: float = wv.get_surface_y() - wv.get_bottom_y()
+		_assert_true(depth >= 1.95 and depth <= 2.35, "T90: fosso de agua funda tem ~2m de profundidade (%.2fm)" % depth)
+		_assert_true(is_equal_approx(coast_map.core_spawn_position.y, CoastalLakeReworkBuilder.ISLAND_TOP_Y), "T90: CORE posicionado na Ilha Central Elevada")
+		_assert_true(coast_map.geometry_root.get_node_or_null("IslandRampN") != null and coast_map.geometry_root.get_node_or_null("ShoreRampS") != null, "T90: rampas submersas de entrada/saida presentes")
+		_assert_true(coast_map.find_children("*", "OmniLight3D", true, false).size() == 0, "T90: coastal_rig rework possui zero OmniLight3D")
+
+	# Valida fisica de agua rasa, agua funda (nado 3D), mergulho + drenagem de oxigenio e bloqueio de disparo
+	if player != null and wv != null:
+		var orig_pos: Vector3 = player.global_position
+		var sy: float = 10.0
+		player.global_position = Vector3(orig_pos.x, sy - 0.55, orig_pos.z)
+		player.enter_water(sy, null)
+		_assert_true(player.is_in_water and not player.is_swimming and not player.is_submerged, "T90: Agua rasa detectada corretamente sem ativar nado livre")
+
+		player.global_position = Vector3(orig_pos.x, sy - 1.85, orig_pos.z)
+		player.enter_water(sy, null)
+		_assert_true(player.is_in_water and player.is_swimming and player.is_submerged, "T90: Agua funda (~2m) ativa is_swimming e is_submerged")
+
+		var o2_before: float = player.oxygen
+		player._update_water_state_server(1.0)
+		_assert_true(player.oxygen < o2_before - 4.0, "T90: Oxigenio diminui quando submerso (%.1f -> %.1f)" % [o2_before, player.oxygen])
+
+		player.exit_water(null)
+		player._update_water_state_server(0.5)
+		_assert_true(not player.is_in_water and not player.is_swimming and player.oxygen > o2_before - 4.0, "T90: Oxigenio regenera e estados limpam ao sair da agua")
+		player.oxygen = PlayerSoldier.MAX_OXYGEN
+		player.global_position = orig_pos
+
+	coast_map.queue_free()
+	_assert_true(ResourceLoader.exists("res://assets/shaders/realistic_water.gdshader") and ResourceLoader.exists("res://assets/shaders/underwater_overlay.gdshader"), "T90: Shaders realistic_water e underwater_overlay disponiveis")
+
+
+func _run_water_swimming_visual_showcase() -> void:
+	var dir_abs: String = ProjectSettings.globalize_path(_showcase_dir)
+	DirAccess.make_dir_recursive_absolute(dir_abs)
+	var main_ps := load("res://src/main.tscn") as PackedScene
+	var app := main_ps.instantiate() as Main
+	add_child(app)
+	await _wait_seconds(0.25)
+	app._on_solo_match_requested("Mergulhador", &"coastal_rig")
+	await _wait_seconds(0.95)
+
+	var world: MatchWorld = app._current_match
+	var p: PlayerSoldier = world.get_local_player() if world != null else null
+	_assert_true(world != null and p != null, "WATER_VISUAL: MatchWorld coastal_rig e PlayerSoldier ativos")
+	var vp := get_viewport()
+	if world != null and p != null and vp != null:
+		_verify_sp22_swimming_and_coastal_rework(world, p)
+		var wv := world.map_root.geometry_root.get_node_or_null("CentralMoatWater") as WaterVolume
+
+		# 1) Vista panoramica isométrica da Ilha do CORE + fosso de agua realista + margens elevadas
+		p.set_camera_mode(PlayerSoldier.CameraMode.ISOMETRIC, false)
+		p.global_position = Vector3(0.0, 0.25, 4.4)
+		p.set_camera_zoom(1.40)
+		await _wait_seconds(0.45)
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(dir_abs + "/showcase_water_overview.png")
+		print("SAVED_WATER_OVERVIEW")
+
+		# 2) Vista FPS nadando na superficie (arma abaixada) olhando para a Ilha do CORE sobre a agua realista
+		p.set_camera_mode(PlayerSoldier.CameraMode.FPS, false)
+		var surf_y: float = wv.get_surface_y() if wv != null else -0.18
+		p.global_position = Vector3(-9.5, surf_y - 1.32, 9.5)
+		p.enter_water(surf_y, wv)
+		p.set_fps_angles(deg_to_rad(-45.0), deg_to_rad(-8.0))
+		await _wait_seconds(0.45)
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(dir_abs + "/showcase_water_swim_surface.png")
+		print("SAVED_WATER_SWIM_SURFACE")
+
+		# 3) Vista FPS mergulhado (camera abaixo da superficie -> filtro subaquatico + barra O2)
+		p.global_position = Vector3(-9.5, surf_y - 2.02, 9.5)
+		p.velocity = Vector3.ZERO
+		p.enter_water(surf_y, wv)
+		p.oxygen = 64.0
+		p.set_fps_angles(deg_to_rad(-45.0), deg_to_rad(-6.0))
+		await _wait_seconds(0.35)
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(dir_abs + "/showcase_water_underwater.png")
+		print("SAVED_WATER_UNDERWATER")
+
+		p.exit_water(wv)
+
+	app.queue_free()
+	await _wait_seconds(0.15)
+	if _failures.is_empty():
+		print("WATER_VISUAL_PASSED")
+		get_tree().quit(0)
+	else:
+		print("WATER_VISUAL_FAILED")
+		get_tree().quit(1)
 
 
 func _verify_sp14_signature_maps() -> void:
@@ -3107,6 +3384,11 @@ func _verify_fps_optics(soldier: PlayerSoldier) -> void:
 	if solo_world != null:
 		_verify_sp20_expedition_core_and_chrono(solo_world)
 		print("[SOLO] T88 OK")
+	_verify_sp21_main_menu_and_settings()
+	print("[SOLO] T89 OK")
+	if solo_world != null:
+		_verify_sp22_swimming_and_coastal_rework(solo_world, soldier)
+		print("[SOLO] T90 OK")
 
 
 func _verify_defense_economy(world: MatchWorld) -> void:
@@ -4864,6 +5146,10 @@ func _run_host_suite() -> void:
 	print("[HOST] T84 OK")
 	_verify_sp20_expedition_core_and_chrono(_match_world)
 	print("[HOST] T88 OK")
+	_verify_sp21_main_menu_and_settings()
+	print("[HOST] T89 OK")
+	_verify_sp22_swimming_and_coastal_rework(_match_world, p_host)
+	print("[HOST] T90 OK")
 
 
 
@@ -5504,6 +5790,23 @@ func _run_iris_expedition(capture: bool) -> void:
 		and not world.core_machine.visible and not mission.can_build()
 		and player.active_weapon_index == PlayerSoldier.WEAPON_PISTOL_INDEX,
 		"T85: entrada segura com pistola, CORE oculto e ondas inativas")
+	_assert_true(world.enemies_container.get_child_count() == 18 and not mission.encounter_active,
+		"Íris: guardas dos três setores já estão no mapa antes do primeiro encontro")
+	var first_door: LaboratorySlidingDoor = mission._doors[0]
+	_assert_true(not _lab_ray_crosses(first_door), "T85: porta física fechada sem jogador presente")
+	var pre_entry_position := Vector3(-26, 0, 31)
+	player.global_position = pre_entry_position
+	var pre_entry_contacts: int = world.hud_ui.minimap.trigger_bio_scanner_pulse(false)
+	_assert_true(pre_entry_contacts > 0 and pre_entry_contacts < 18 and not mission.encounter_active,
+		"Íris: scanner detecta guardas próximos antes de abrir o encontro")
+	if capture:
+		player.set_camera_mode(PlayerSoldier.CameraMode.FPS, false)
+		_aim_fortress_closeup(player, pre_entry_position, Vector3(-10, 1.45, 30))
+		world.hud_ui.minimap.trigger_bio_scanner_pulse(false)
+		await _wait_seconds(0.22)
+		await _save_showcase_view(directory, "scanner_antes_do_encontro")
+	player.global_position = world.map_root.player_spawn_points[0]
+	player.reset_physics_interpolation()
 	var shield: float = world.core_machine.shield
 	world.core_machine.apply_damage(99.0)
 	_assert_true(is_equal_approx(world.core_machine.shield, shield)
@@ -5519,8 +5822,6 @@ func _run_iris_expedition(capture: bool) -> void:
 		var path: PackedVector3Array = NavigationServer3D.map_get_path(nav_map, nav_start, position, true)
 		var end: Vector3 = path[-1] if not path.is_empty() else nav_start
 		_assert_true(path.size() >= 6 and end.distance_to(position) <= 1.0, "T85: rota navegável até %s, terminou em %s" % [position, end])
-	var first_door: LaboratorySlidingDoor = mission._doors[0]
-	_assert_true(not _lab_ray_crosses(first_door), "T85: porta física fechada sem jogador presente")
 	if capture:
 		InputDeviceManager._set_input_mode(InputDeviceManager.InputMode.GAMEPAD)
 		player.set_camera_mode(PlayerSoldier.CameraMode.FPS, false)
@@ -5607,9 +5908,22 @@ func _run_iris_expedition(capture: bool) -> void:
 		if wave_index == 3:
 			var has_boss: bool = waves._spawn_queue.any(func(entry: Dictionary) -> bool: return entry["data"].id == &"enemy_boss")
 			_assert_true(has_boss, "T85: o cerco final agenda o Colosso")
-		await _wait_seconds(0.55)
+		await _wait_seconds(0.20)
+		_assert_true(not waves._pending_drop_pods.is_empty() and world.enemies_container.get_child_count() == 0,
+			"Íris: a fissura abre antes de materializar o primeiro reforço")
+		if capture and wave_index == 1 and not waves._pending_drop_pods.is_empty():
+			var arrival: Vector3 = waves._pending_drop_pods[0]["pos"]
+			var toward_core: Vector3 = (ExpeditionLaboratory.CORE_POSITION - arrival).normalized()
+			_aim_fortress_closeup(player, arrival + toward_core * 4.5, arrival + Vector3.UP * 1.48)
+			await _wait_seconds(0.13)
+			await _save_showcase_view(directory, "fissura_temporal")
+		for _attempt: int in 18:
+			if world.enemies_container.get_child_count() > 0:
+				break
+			await _wait_seconds(0.10)
 		_assert_true(world.enemies_container.get_child_count() > 0, "T85: a defesa %d instancia inimigos no reator" % wave_index)
 		waves._spawn_queue.clear()
+		waves._pending_drop_pods.clear()
 		for enemy: Node in world.enemies_container.get_children():
 			enemy.queue_free()
 		await _wait_seconds(0.33)
@@ -5671,15 +5985,18 @@ func _verify_iris_wheel(world: MatchWorld, player: PlayerSoldier, directory: Str
 		and not world.hud_ui.scoreboard_panel.visible, "T87: Tab abre a roda e suspende combate")
 	if not directory.is_empty():
 		_assert_true(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "T87: roda conserva o cursor mesmo após o FPS atualizar")
+	var center_motion := InputEventMouseMotion.new()
+	center_motion.position = center
+	get_viewport().push_input(center_motion, true)
 	_iris_test_mouse(MOUSE_BUTTON_WHEEL_UP, true, center)
 	_assert_true(wheel.is_wheel_open() and wheel._hovered_idx == wheel.get_sector_count() - 1, "T87: rolagem para trás seleciona scanner")
 	if not directory.is_empty():
 		await _save_showcase_view(directory, "07_roda_scanner")
 	var minimap: TacticalMinimap = world.hud_ui.minimap
-	minimap._bio_pulse_progress = 1.0
+	minimap.last_bio_threat_count = -1
 	_iris_test_key(KEY_TAB, false)
 	_assert_true(not wheel.is_wheel_open() and not InputDeviceManager.is_gameplay_input_blocked()
-		and minimap._bio_pulse_progress == 0.0, "T87: soltar Tab confirma o scanner")
+		and minimap.last_bio_threat_count >= 0, "T87: soltar Tab confirma o scanner")
 	if not directory.is_empty():
 		_assert_true(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED, "T87: fechar a roda devolve a mira FPS")
 	player.input_state.set_simulated_input(Vector2.ZERO, Vector3.FORWARD)
@@ -5710,11 +6027,11 @@ func _verify_iris_wheel(world: MatchWorld, player: PlayerSoldier, directory: Str
 	_iris_test_key(KEY_CAPSLOCK, true)
 	_iris_test_key(KEY_LEFT, true)
 	_iris_test_key(KEY_LEFT, false)
-	minimap._bio_pulse_progress = 1.0
+	minimap.last_bio_threat_count = -1
 	_iris_test_mouse(MOUSE_BUTTON_RIGHT, true, center)
 	_iris_test_mouse(MOUSE_BUTTON_RIGHT, false, center)
 	_iris_test_key(KEY_CAPSLOCK, false)
-	_assert_true(not wheel.is_wheel_open() and minimap._bio_pulse_progress == 1.0, "T87: botão direito cancela a ação")
+	_assert_true(not wheel.is_wheel_open() and minimap.last_bio_threat_count == -1, "T87: botão direito cancela a ação")
 	_assert_true(InputMap.action_get_events(&"scoreboard").any(func(event: InputEvent) -> bool:
 		return event is InputEventKey and event.physical_keycode == KEY_F2), "T87: F2 fica reservado ao placar")
 
@@ -5848,10 +6165,10 @@ func _run_woods_host() -> void:
 		DirAccess.make_dir_recursive_absolute(directory)
 	_create_woods_app()
 	await get_tree().process_frame
-	var lobby: LobbyUI = _woods_app._current_lobby
-	lobby._switch_tab(2)
-	lobby.port_input.text = str(_port)
-	lobby.host_btn.pressed.emit()
+	var menu: MainMenu = _woods_app._current_main_menu
+	menu.btn_multi.pressed.emit()
+	menu._multi_port_edit.text = str(_port)
+	menu._multi_host_btn.pressed.emit()
 	_assert_true(NetworkManager.is_network_session_active, "Bosque: lobby iniciou a sala")
 	for _attempt: int in range(65):
 		if NetworkManager.connected_peers.size() == 4:
@@ -5862,9 +6179,15 @@ func _run_woods_host() -> void:
 		_assert_true(false, "Bosque: seletor e quatro participantes disponíveis")
 		_finish_host(1)
 		return
-	lobby.map_select.select(woods_index)
-	lobby.start_btn.pressed.emit()
-	await _wait_seconds(1.1)
+	menu._multi_map_select.select(woods_index)
+	var load_started: int = Time.get_ticks_msec()
+	menu._multi_start_btn.pressed.emit()
+	for _attempt: int in range(85):
+		if _woods_app._current_match != null and not InputDeviceManager.match_loading:
+			break
+		await _wait_seconds(0.18)
+	_assert_true(not InputDeviceManager.match_loading, "Bosque: esquadrão saiu da tela de carregamento")
+	print("[WOODS_WARM] esquadrão liberado em %d ms" % (Time.get_ticks_msec() - load_started))
 	_match_world = _woods_app._current_match
 	var world: MatchWorld = _match_world
 	if world == null or world.selected_map_id != BunkerWoods.MAP_ID:
@@ -5893,6 +6216,39 @@ func _run_woods_host() -> void:
 		and not headroom.is_empty() and headroom["position"].y > 3.7,
 		"Bosque: superfície, piso subterrâneo e teto com colisões independentes")
 
+	var floor_from_below: Dictionary = arena.get_world_3d().direct_space_state.intersect_ray(
+		PhysicsRayQueryParameters3D.create(Vector3(24, 0.8, 16), Vector3(24, 13, 16), 1))
+	_assert_true(not floor_from_below.is_empty(), "Bosque: piso bloqueia disparos também de baixo para cima")
+	for x: float in [-3.5, 0.0, 3.5]:
+		for z: float in [18.1, 19.8, 21.8, 22.2]:
+			var hit: Dictionary = arena.get_world_3d().direct_space_state.intersect_ray(
+				PhysicsRayQueryParameters3D.create(Vector3(x, 12, z), Vector3(x, 4.9, z), 1 | 2))
+			_assert_true(not hit.is_empty() and float(hit["position"].y) >= 5.95,
+				"Bosque: junção visível sobre a descida tem piso em (%s, %s)" % [x, z])
+	player.global_position = Vector3(5.1, 6.08, 20.4)
+	player.reset_physics_interpolation()
+	player.input_state.set_simulated_input(Vector2.LEFT, Vector3(-10, 6, 20.4))
+	for _tick: int in 140:
+		await get_tree().physics_frame
+		if player.global_position.x < -4.1:
+			break
+	player.input_state.set_simulated_input(Vector2.ZERO, Vector3.FORWARD)
+	_assert_true(player.global_position.x < -4.1 and player.global_position.y >= 5.9,
+		"Bosque: jogador atravessa o trecho corrigido pela superfície")
+	if capture:
+		player.set_camera_mode(PlayerSoldier.CameraMode.FPS, false)
+		_aim_fortress_closeup(player, Vector3(6.2, 6.0, 20.2), Vector3(-4.0, 6.0, 23.5))
+		await _save_showcase_view(directory, "06_piso_sobre_o_tunel")
+	await get_tree().physics_frame
+	var launch_ammo: int = player.ammo_in_mag
+	player.global_position = Vector3(24, 0.0, 16)
+	player.input_state.set_simulated_input(Vector2.ZERO, Vector3(24, 7, 21), true)
+	await get_tree().physics_frame
+	player.input_state.set_simulated_input(Vector2.ZERO, Vector3.FORWARD)
+	await get_tree().physics_frame
+	_assert_true(player.global_position.y >= 4.2 and player.ammo_in_mag == launch_ammo,
+		"Bosque: saída do volume retorna ao chão antes do disparo")
+
 	var nav: RID = arena.navigation_region.get_navigation_map()
 	_assert_true(_has_biome_nav_route(nav, Vector3(0, 6, 4), Vector3(0, 0, 28))
 		and _has_biome_nav_route(nav, Vector3(0, 0, 28), Vector3(0, 6, 50)),
@@ -5900,15 +6256,28 @@ func _run_woods_host() -> void:
 	for spawn: Vector3 in arena.enemy_spawn_points:
 		_assert_true(_has_biome_nav_route(nav, spawn, BunkerWoods.CORE_POSITION + Vector3(0, 0, -2.7)),
 			"Bosque: inimigos alcançam o bunker desde %s" % spawn)
+	for spawn: Vector3 in arena.player_spawn_points:
+		_assert_true(_has_biome_nav_route(nav, spawn, Vector3(0, 6, -15)),
+			"Bosque: soldado alcança a entrada desde %s" % spawn)
+		var eyes: Vector3 = spawn + Vector3.UP * 1.45
+		var exit_eye := Vector3(0, 7.35, 48.0)
+		var blocked: Dictionary = arena.get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(eyes, exit_eye, 1 | 2))
+		_assert_true(not blocked.is_empty(), "Bosque: spawn %s oculto da saída do túnel" % spawn)
+	for pad: Vector3 in arena.turret_pad_positions:
+		var placement: Dictionary = world.nav_validator.can_place_structure(pad, Vector2(2.35, 2.35),
+			arena.core_spawn_position, arena.enemy_spawn_points)
+		_assert_true(placement.get("valid", false), "Bosque: base disponível em %s (%s)" % [pad, placement.get("reason")])
 	var tunnel_build: Dictionary = world.building_manager.try_build_structure_server(1, &"auto_turret", Vector3(0, 0, 27))
 	var valid_build: Dictionary = world.building_manager.try_build_structure_server(1, &"auto_turret", arena.turret_pad_positions[2])
 	_assert_true(tunnel_build.get("reason") == &"woods_build_area" and valid_build.get("success", false),
-		"Bosque: construção autorizada na base e passagem subterrânea protegida")
+		"Bosque: construção autorizada na base e passagem subterrânea protegida (%s / %s)" % [valid_build.get("reason"), tunnel_build.get("reason")])
 	_check_woods_client.rpc(0, false)
 
 	if capture:
 		player.set_camera_mode(PlayerSoldier.CameraMode.FPS, false)
 		_aim_fortress_closeup(player, Vector3(0.5, 6, -23), Vector3(-0.6, 8.0, -10.5))
+		await _woods_frame_sample("entrada")
 		await _save_showcase_view(directory, "01_bunker_na_floresta")
 	player.global_position = Vector3(0, 6.0, 6.6)
 	player.reset_physics_interpolation()
@@ -5916,21 +6285,199 @@ func _run_woods_host() -> void:
 	_assert_true(reached_low and player.global_position.y < 0.45, "Bosque: soldado desce e percorre o túnel a pé %s" % player.global_position)
 	await _wait_seconds(0.24)
 	_check_woods_client.rpc(1, false)
+	_assert_true(woods._lab_door != null and not woods._lab_unlocked and not _lab_ray_crosses(woods._lab_door),
+		"Bosque: porta do laboratório começa trancada fisicamente")
+	player.global_position = BunkerWoods.LAB_PANELS[1] + Vector3(-0.2, 0, -0.5)
+	player.reset_physics_interpolation()
+	player.input_state.set_simulated_input(Vector2.ZERO, Vector3.FORWARD, false, false, false, true)
+	await _wait_seconds(0.67)
+	player.input_state.set_simulated_input(Vector2.ZERO, Vector3.FORWARD)
+	_assert_true(woods._lab_unlocked and woods._lab_door.open_requested and _lab_ray_crosses(woods._lab_door)
+		and _exploration_crate_count(world) == 2, "Bosque: interação abre a porta e libera dois suprimentos")
+	player.global_position = Vector3(1.8, 0, 27.5)
+	player.input_state.set_simulated_input(Vector2.RIGHT, Vector3(10, 0, 27.5))
+	await _wait_seconds(1.17)
+	player.input_state.set_simulated_input(Vector2.ZERO, Vector3.FORWARD)
+	_assert_true(player.global_position.x > 6.5 and player.global_position.y < 0.5,
+		"Bosque: acesso a pé ao laboratório %s" % player.global_position)
+	_check_woods_client.rpc(3, false)
+	if capture:
+		_aim_fortress_closeup(player, Vector3(7.25, 0, 31.75), Vector3(12.35, 1.85, 23.3))
+		await _save_showcase_view(directory, "04_laboratorio_b07")
+	player.global_position = Vector3(0, 0, 27.5)
+	player.reset_physics_interpolation()
 	if capture:
 		_aim_fortress_closeup(player, Vector3(0, 0, 25.6), Vector3(-0.55, 1.8, 38.0))
+		await _woods_frame_sample("túnel")
 		await _save_showcase_view(directory, "02_tunel_e_escada")
 	var reached_surface: bool = await _walk_woods_to(player, 50.0)
 	_assert_true(reached_surface and player.global_position.y > 5.65,
 		"Bosque: o soldado sobe toda a escada em movimento contínuo %s" % player.global_position)
 	if capture:
 		_aim_fortress_closeup(player, Vector3(2.6, 6, 49.2), Vector3(-0.8, 3.4, 37.5))
+		await _woods_frame_sample("floresta")
 		await _save_showcase_view(directory, "03_saida_na_mata")
 	var returned: bool = await _walk_woods_to(player, 6.5)
 	_assert_true(returned and player.global_position.y > 5.65, "Bosque: túnel atravessado de volta ao bunker %s" % player.global_position)
-	_check_woods_client.rpc(2, true)
-	await _wait_seconds(0.62)
+	world.wave_director.force_start_next_wave_for_test()
+	await _wait_seconds(0.72)
+	_assert_true(world.wave_director.current_phase == WaveDirector.Phase.WAVE_ACTIVE
+		and world.enemies_container.get_child_count() > 0, "Bosque: primeira onda cooperativa iniciou")
+	_check_woods_client.rpc(2, false)
+	await _wait_seconds(0.25)
+	var portal: StagePortal = world.spawn_stage_portal_for_test(&"coastal_rig")
+	_assert_true(portal != null and portal.global_position.is_equal_approx(BunkerWoods.PORTAL_POSITION),
+		"Bosque: portal de evacuação fica no piso da câmara")
+	if portal != null:
+		var i: int = 0
+		for member: Node in world.players_container.get_children():
+			var soldier := member as PlayerSoldier
+			soldier.global_position = portal.global_position + Vector3(0.72 * (i % 2), 0, 0.72 * floori(i * 0.5))
+			soldier.velocity = Vector3.ZERO
+			i += 1
+		for _attempt: int in range(26):
+			if world.selected_map_id == &"coastal_rig":
+				break
+			await _wait_seconds(0.19)
+		await _wait_seconds(0.50)
+		_assert_true(world.selected_map_id == &"coastal_rig" and world.core_machine.global_position.is_equal_approx(world.map_root.core_spawn_position)
+			and world.map_root.woods == null and player.global_position.distance_to(world.map_root.player_spawn_points[0]) < 0.8,
+			"Bosque: portal muda o bioma e reassenta CORE e soldado no novo piso")
+		if capture:
+			_aim_fortress_closeup(player, world.map_root.player_spawn_points[0], world.map_root.core_spawn_position + Vector3.UP * 1.5)
+			await _save_showcase_view(directory, "05_core_apos_portal")
+	_check_woods_client.rpc(4, true)
+	await _wait_seconds(0.26)
 	if _failures.is_empty():
 		print("WOODS_COOP_PASSED")
+	_finish_host(0 if _failures.is_empty() else 1)
+
+
+func _woods_frame_sample(location: String) -> void:
+	for _frame: int in 6:
+		await RenderingServer.frame_post_draw
+	var elapsed := PackedFloat32Array()
+	var previous: int = Time.get_ticks_usec()
+	for _frame: int in 64:
+		await RenderingServer.frame_post_draw
+		var now: int = Time.get_ticks_usec()
+		elapsed.append(float(now - previous) * 0.001)
+		previous = now
+	elapsed.sort()
+	print("[WOODS_FRAME] %s mediana %.1f ms, P95 %.1f ms" % [location, elapsed[32], elapsed[60]])
+
+
+func _run_quality_combat() -> void:
+	var capture: bool = not DisplayServer.get_name().to_lower().contains("headless")
+	if capture:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var directory: String = ProjectSettings.globalize_path(_showcase_dir)
+	_create_woods_app()
+	await get_tree().process_frame
+	_woods_app._on_solo_match_requested("QA", &"dense_forest" if capture else &"outpost_alpha")
+	await _wait_seconds(0.38)
+	var world: MatchWorld = _woods_app._current_match
+	var player: PlayerSoldier = world.get_local_player()
+	player.set_initial_loadout(0)
+	var rifle := player.weapon_arsenal[0].duplicate() as WeaponData
+	rifle.spread_degrees = 0.0
+	player.set_physics_process(false)
+	world.wave_director.auto_advance = false
+	var target := world.wave_director.spawn_single_enemy_server(world.wave_director._load_enemy_data(&"enemy_brute"),
+		Vector3(0, 15, -38), 2.0, true, true)
+	target.set_physics_process(false)
+	player.global_position = Vector3(0, 15, 44)
+	player.set_camera_mode(PlayerSoldier.CameraMode.FPS, false)
+	var torso: Vector3 = target.get_shot_body_center()
+	if capture:
+		_aim_fortress_closeup(player, player.global_position, torso)
+	player.input_state.set_simulated_input(Vector2.ZERO, torso, false, false, false, false, -1, false, false, true, true)
+	await _wait_seconds(0.12)
+	var initial_hp: float = target.health
+	player._fire_weapon(rifle)
+	await _wait_seconds(0.50)
+	_assert_true(is_equal_approx(initial_hp - target.health, rifle.base_damage), "Qualidade: M4 causa dano no corpo a 82 metros")
+	var critical_pos: Vector3 = target.get_weakpoint_position()
+	initial_hp = target.health
+	world.spawn_projectile_server(critical_pos + Vector3.UP * 2, Vector3.DOWN, 240.0, 18.0,
+		4.0, true, 1, &"weapon", 0.0, 0, &"bullet")
+	await _wait_seconds(0.08)
+	_assert_true(is_equal_approx(initial_hp - target.health, 18.0 * target.critical_damage_factor()),
+		"Qualidade: cabeça do brutamonte aplica crítico sem marca visual")
+	var armored := world.wave_director.spawn_single_enemy_server(world.wave_director._load_enemy_data(&"enemy_shieldbearer"),
+		Vector3(4, 15, -38), 2.0, true, true)
+	armored.set_physics_process(false)
+	await _wait_seconds(0.05)
+	var armored_hp: float = armored.health
+	var plate: Vector3 = armored.global_position + Vector3(0, 1.04, 1.25)
+	world.spawn_projectile_server(plate + Vector3.BACK * 3, Vector3.FORWARD, 240.0, 20.0,
+		4.0, true, 1, &"weapon", 0.0, 0, &"bullet")
+	await _wait_seconds(0.08)
+	_assert_true(is_equal_approx(armored_hp - armored.health, 20.0 * EnemyShieldbearer.FRONT_DAMAGE_FACTOR),
+		"Qualidade: placa física reduz o dano")
+	armored_hp = armored.health
+	var exposed: Vector3 = armored.global_position + Vector3(0, 1.27, -0.95)
+	world.spawn_projectile_server(exposed + Vector3.FORWARD * 3, Vector3.BACK, 240.0, 20.0,
+		4.0, true, 1, &"weapon", 0.0, 0, &"bullet")
+	await _wait_seconds(0.08)
+	_assert_true(is_equal_approx(armored_hp - armored.health, 20.0 * armored.critical_damage_factor()),
+		"Qualidade: junção exposta do blindado recebe crítico")
+	armored.queue_free()
+	initial_hp = target.health
+	world.spawn_projectile_server(target.global_position + Vector3.UP * 0.6, Vector3.DOWN, 24.0, 15.0,
+		0.5, true, 1, &"equipment", 2.0, 0, &"grenade")
+	await _wait_seconds(0.09)
+	_assert_true(is_equal_approx(initial_hp - target.health, 15.0), "Qualidade: explosão registra o dano na vida do inimigo")
+	initial_hp = target.health
+	var mine := world.spawn_mine_server(1, target.global_position, player.equip_slot_2_data)
+	mine.effect_power = 17.0
+	mine._detonate()
+	_assert_true(is_equal_approx(initial_hp - target.health, 17.0), "Qualidade: mina registra o dano na vida do inimigo")
+	if capture:
+		var feedbacks: Array[String] = []
+		for effect: Node in world.effects_container.get_children():
+			if effect is FloatingText3D:
+				feedbacks.append((effect as FloatingText3D).text)
+		_assert_true("EXP 15" in feedbacks and "MINA 17" in feedbacks, "Qualidade: rótulos distinguem explosão de mina")
+	var stat := StatContainer.new()
+	stat.apply_card(world.roguelike_manager.get_card_data(&"card_precision_optics"))
+	_assert_true(is_equal_approx(stat.compute(&"weapon", &"recoil_mult", 1.0), 0.84)
+		and FPSViewmodelRig.WEAPON_KICK[3] > FPSViewmodelRig.WEAPON_KICK[0]
+		and FPSViewmodelRig.WEAPON_KICK[0] > FPSViewmodelRig.WEAPON_KICK[1], "Qualidade: perfis de recuo e carta de estabilidade")
+	if capture:
+		DirAccess.make_dir_recursive_absolute(directory)
+		var batches: int = 0
+		var instances: int = 0
+		var horizon: Node = world.map_root.geometry_root.get_node("OuterLandscapeVisual")
+		for child: Node in horizon.get_children():
+			if child is MultiMeshInstance3D:
+				batches += 1
+				instances += (child as MultiMeshInstance3D).multimesh.instance_count
+		_assert_true(batches > 0 and instances > batches, "Qualidade: horizonte preserva instâncias em lotes")
+		print("[FOREST_BATCH] %d instâncias de malha em %d lotes" % [instances, batches])
+		target.global_position = Vector3(-12, 0, -22)
+		_aim_fortress_closeup(player, Vector3(-11, 0, -16), target.get_shot_body_center())
+		world.hud_ui._on_cards_offered(1, [&"card_incendiary_rounds", &"card_conductive_ammo", &"card_cryo_rounds"])
+		await _save_showcase_view(directory, "cartas_elementais")
+		world.hud_ui.card_picker_panel.hide()
+		await _woods_frame_sample("floresta densa, shader otimizado")
+		await _save_showcase_view(directory, "floresta_densa")
+		var baseline_path: String = directory.path_join("forest_baseline.shader.txt")
+		if FileAccess.file_exists(baseline_path):
+			var ground := world.map_root.geometry_root.get_node("Ground").get_child(1) as MeshInstance3D
+			var material := ground.material_override as ShaderMaterial
+			var baseline := Shader.new()
+			baseline.code = FileAccess.get_file_as_string(baseline_path)
+			material.shader = baseline
+			await _wait_seconds(0.65)
+			await _woods_frame_sample("floresta densa, shader anterior")
+			await _save_showcase_view(directory, "floresta_densa_shader_anterior")
+			material.shader = OutpostAlphaMap.FOREST_TERRAIN_SHADER
+			material.set_shader_parameter("terrain_masks", load(OutpostAlphaMap.FOREST_TERRAIN_MASKS_PATH))
+			await _wait_seconds(0.42)
+			await _woods_frame_sample("floresta densa, shader otimizado repetido")
+	if _failures.is_empty():
+		print("QUALITY_COMBAT_PASSED")
 	_finish_host(0 if _failures.is_empty() else 1)
 
 
@@ -5949,6 +6496,11 @@ func _walk_woods_to(player: PlayerSoldier, z: float) -> bool:
 @rpc("authority", "reliable")
 func _check_woods_client(checkpoint: int, finished: bool) -> void:
 	var world: MatchWorld = _woods_app._current_match if _woods_app != null else null
+	if checkpoint == 4:
+		_assert_true(world != null and world.selected_map_id == &"coastal_rig"
+			and world.core_machine.global_position.is_equal_approx(world.map_root.core_spawn_position), "Bosque: clientes receberam destino e altura do CORE")
+		_client_done = finished
+		return
 	_assert_true(world != null and world.selected_map_id == BunkerWoods.MAP_ID,
 		"Bosque: cliente entrou na fase escolhida no lobby pelo host")
 	if world != null:
@@ -5958,8 +6510,12 @@ func _check_woods_client(checkpoint: int, finished: bool) -> void:
 			"Bosque: cliente recebeu a geometria e os quatro jogadores")
 		if host != null and checkpoint == 1:
 			_assert_true(host.global_position.y < 1.0 and host.global_position.z > 22.0, "Bosque: altura subterrânea replicada")
+		if woods != null and checkpoint == 3:
+			_assert_true(woods._lab_unlocked and woods._lab_door.open_requested, "Bosque: porta do laboratório replicada")
 		if host != null and checkpoint == 2:
 			_assert_true(host.global_position.y > 5.4 and host.global_position.z < 9.0, "Bosque: retorno à superfície replicado")
+			_assert_true(world.wave_director.current_phase == WaveDirector.Phase.WAVE_ACTIVE
+				and world.enemies_container.get_child_count() > 0, "Bosque: cliente recebeu a primeira onda")
 	_client_done = finished
 
 

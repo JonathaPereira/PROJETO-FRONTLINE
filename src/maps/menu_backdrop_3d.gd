@@ -20,6 +20,7 @@ func _ready() -> void:
 		return
 	if cam != null:
 		cam.current = true
+	_disable_showcase_sync(get_node_or_null("CoreShowcase"))
 	_build_showcase_props()
 
 
@@ -33,6 +34,14 @@ func _process(delta: float) -> void:
 		var t: DefenseStructure = _showcase_turrets[idx]
 		if t != null and is_instance_valid(t):
 			t.turret_yaw = 0.45 + sin(_orbit_time * 0.65 + float(idx) * 1.4) * 0.35
+
+
+func _disable_showcase_sync(prop: Node) -> void:
+	if prop == null:
+		return
+	var sync := prop.get_node_or_null("ServerSync") as MultiplayerSynchronizer
+	if sync != null:
+		sync.public_visibility = false
 
 
 func _build_showcase_props() -> void:
@@ -104,6 +113,7 @@ func _build_showcase_props() -> void:
 			continue
 		t.name = "MenuTurret_%d" % idx
 		t.position = sp["pos"] as Vector3
+		_disable_showcase_sync(t)
 		prop_anchor.add_child(t)
 		t.set_physics_process(false)
 		t.upgrade_level = int(sp["lvl"])

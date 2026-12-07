@@ -10,10 +10,12 @@ enum EntryMode {
 	DROP_POD = 1,
 	BUNKER_GATE = 2,
 	BOSS_IMPACT = 3,
+	TEMPORAL_RIFT = 4,
 }
 
 const DROP_POD_DURATION: float = 0.55
 const DROP_POD_STAY_TIME: float = 6.2
+const RIFT_OPEN_TIME: float = 0.66
 
 var mode: int = EntryMode.TUNNEL_BREACH
 var _elapsed: float = 0.0
@@ -25,6 +27,7 @@ var _scorch_decal: MeshInstance3D = null
 var _trail_particles: CPUParticles3D = null
 var _dust_particles: CPUParticles3D = null
 var _total_lifetime: float = 1.6
+var _rift: Node3D
 
 
 func setup(world_pos: Vector3, entry_mode: int, _enemy_id: StringName = &"") -> void:
@@ -44,6 +47,9 @@ func setup(world_pos: Vector3, entry_mode: int, _enemy_id: StringName = &"") -> 
 		EntryMode.BUNKER_GATE:
 			_total_lifetime = 1.8
 			_build_bunker_gate_visuals()
+		EntryMode.TEMPORAL_RIFT:
+			_total_lifetime = 1.42
+			_build_rift()
 		_:
 			_total_lifetime = 1.4
 			_build_tunnel_breach_visuals()
@@ -56,6 +62,36 @@ func _build_tunnel_breach_visuals() -> void:
 
 	_shock_ring = _make_flat_shock_ring(2.6, Color(1.0, 0.44, 0.16, 0.65))
 	add_child(_shock_ring)
+
+
+func _build_rift() -> void:
+	_rift = Node3D.new()
+	_rift.position.y = 1.36
+	add_child(_rift)
+	var spine := PackedVector2Array([Vector2(-0.06, -1.32), Vector2(0.21, -0.89), Vector2(-0.26, -0.34),
+		Vector2(0.13, 0.16), Vector2(-0.17, 0.58), Vector2(0.11, 1.32)])
+	for layer: int in 3:
+		var mesh := ImmediateMesh.new()
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		material.albedo_color = [Color(0.32, 0.13, 1.0, 0.33), Color(0.27, 0.57, 1.0, 0.65), Color(0.82, 0.96, 1.0, 0.96)][layer]
+		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, material)
+		for index: int in spine.size():
+			var point: Vector2 = spine[index]
+			var width: float = maxf(0.014, sin(PI * index / (spine.size() - 1))) * [0.45, 0.19, 0.066][layer]
+			mesh.surface_add_vertex(Vector3(point.x - width, point.y, layer * 0.008))
+			mesh.surface_add_vertex(Vector3(point.x + width, point.y, layer * 0.008))
+		mesh.surface_end()
+		var strip := MeshInstance3D.new()
+		strip.mesh = mesh
+		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_rift.add_child(strip)
+	_shock_ring = _make_flat_shock_ring(1.45, Color(0.35, 0.63, 1.0, 0.62))
+	add_child(_shock_ring)
+	AudioManager.play_sfx_3d(&"portal_warp", global_position, 0.03)
 
 
 func _build_bunker_gate_visuals() -> void:
@@ -235,6 +271,14 @@ func _process(delta: float) -> void:
 	if _elapsed >= _total_lifetime:
 		queue_free()
 		return
+	if _rift != null:
+		var camera: Camera3D = get_viewport().get_camera_3d()
+		if camera != null:
+			var look := Vector3(camera.global_position.x, _rift.global_position.y, camera.global_position.z)
+			if _rift.global_position.distance_squared_to(look) > 0.001:
+				_rift.look_at(look)
+		var opening: float = smoothstep(0.0, RIFT_OPEN_TIME, _elapsed) * (1.0 - smoothstep(0.83, _total_lifetime, _elapsed))
+		_rift.scale = Vector3(maxf(0.012, opening * (1.0 + 0.12 * sin(_elapsed * 34.0))), maxf(0.012, opening), 1.0)
 
 	if mode == EntryMode.DROP_POD and _pod_root != null:
 		if not _landed:

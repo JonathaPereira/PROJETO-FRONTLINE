@@ -15,6 +15,8 @@ const MUZZLE_LOCAL_OFFSETS: Array[Vector3] = [
 const MUZZLE_WORLD_DEPTH: float = 0.78
 
 const RELOAD_CUE_PHASES: Array[float] = [0.105, 0.67, 0.81]
+const WEAPON_KICK: Array[float] = [1.0, 0.64, 1.53, 1.85, 0.82]
+const WEAPON_RECOVERY: Array[float] = [7.0, 9.0, 5.0, 4.6, 8.0]
 
 enum ReloadStage {
 	IDLE,
@@ -68,6 +70,8 @@ var _left_forearm: Node3D = null
 var _left_glove: Node3D = null
 var _right_forearm: Node3D = null
 var _right_glove: Node3D = null
+var _scanner: HandheldScanner
+var _scanner_left: float = 0.0
 var _drum_rest_pos: Vector3 = Vector3(0.0, 0.026, -0.14)
 var _optic_centers: Dictionary[int, Vector3] = {}
 var _bolt_rest_z: Array[float] = []
@@ -90,6 +94,8 @@ var _equip_drop: float = 0.0
 var _last_weapon_idx: int = -1
 var _strafe_roll_cur: float = 0.0
 var _is_visible_fps: bool = false
+var _swim_lower_target: bool = false
+var _swim_lower_blend: float = 0.0
 var _shell_casings: Array[Dictionary] = []
 var _casing_mesh: CylinderMesh = null
 var _casing_mat: StandardMaterial3D = null
@@ -194,7 +200,17 @@ func is_sniper_scope_overlay_active() -> bool:
 
 
 func set_ads_state(active: bool) -> void:
-	is_ads_target = active
+	is_ads_target = active and not _swim_lower_target
+
+
+func set_swim_lowered(active: bool) -> void:
+	_swim_lower_target = active
+	if active:
+		is_ads_target = false
+
+
+func get_swim_lower_blend() -> float:
+	return _swim_lower_blend
 
 
 static func get_element_color(element_mode: int, weapon_idx: int) -> Color:
@@ -297,9 +313,9 @@ func get_world_muzzle_position(fps_cam: Camera3D, weapon_idx: int = -1, ads_amou
 	return fps_cam.global_transform * cam_local
 
 
-func trigger_fire(weapon_idx: int) -> void:
+func trigger_fire(weapon_idx: int, stability: float = 1.0) -> void:
 	_sync_active_weapon(weapon_idx)
-	var kick_scale: float = 1.65 if (weapon_idx == 2 or weapon_idx == 3) else (0.85 if weapon_idx == 4 else 1.0)
+	var kick_scale: float = WEAPON_KICK[active_weapon_index] * stability
 	var ads_damp: float = lerpf(1.0, 0.65, ads_blend)
 	recoil_pos = clampf(recoil_pos + 0.048 * kick_scale * ads_damp, 0.0, 0.14)
 	recoil_pitch = clampf(recoil_pitch + 0.055 * kick_scale * ads_damp, 0.0, 0.16)
@@ -321,6 +337,16 @@ func trigger_fire(weapon_idx: int) -> void:
 		_muzzles[w_i].visible = _is_visible_fps
 	if _is_visible_fps and (w_i == 0 or w_i == 3 or w_i == 4):
 		_spawn_shell_casing()
+
+
+func present_scanner(count: int, elite: int, bearing: String, distance: int) -> void:
+	if _weapon_pivot == null or DisplayServer.get_name().to_lower().contains("headless"):
+		return
+	if _scanner == null:
+		_scanner = HandheldScanner.new()
+		_weapon_pivot.add_child(_scanner)
+	_scanner.set_contacts(count, elite, bearing, distance)
+	_scanner_left = 2.5
 
 
 func _spawn_shell_casing() -> void:
@@ -752,9 +778,13 @@ func update_rig(
 	shared_reload_phase: float = -1.0
 ) -> void:
 	_sync_active_weapon(weapon_idx)
-	var target_ads: float = 0.0 if is_reloading else (1.0 if is_ads_target else 0.0)
+	_scanner_left = maxf(0.0, _scanner_left - delta)
+	var scanning: bool = _scanner != null and _scanner_left > 0.0 and not is_reloading
+	if _scanner != null:
+		_scanner.visible = scanning
+	var target_ads: float = 0.0 if is_reloading or scanning else (1.0 if is_ads_target else 0.0)
 	ads_blend = lerpf(ads_blend, target_ads, minf(1.0, delta * 13.0)) if delta > 0.0 else target_ads
-	var want_sniper_scope: bool = _is_visible_fps and active_weapon_index == 3 and not is_reloading
+	var want_sniper_scope: bool = _is_visible_fps and active_weapon_index == 3 and not is_reloading and not scanning
 	sniper_scope_alpha = clampf((ads_blend - 0.58) / 0.28, 0.0, 1.0) if want_sniper_scope else 0.0
 	sniper_scope_overlay_active = want_sniper_scope and ads_blend >= 0.72
 	if _weapon_pivot != null:
@@ -851,15 +881,21 @@ func update_rig(
 	var dash_rot := Vector3(-0.18, 0.16, 0.22) if is_dashing else Vector3.ZERO
 	var equip_off := Vector3(0.0, -_equip_drop * 0.16, 0.0)
 
-	_weapon_pivot.position = base_pos + bob_off + Vector3(_sway_offset.x, _sway_offset.y, recoil_pos) + _reload_pos_cur + equip_off
+	# Transição suave de abaixamento da arma em água funda (nado/mergulho)
+	var target_swim: float = 1.0 if _swim_lower_target else 0.0
+	_swim_lower_blend = target_swim if delta <= 0.0 else lerpf(_swim_lower_blend, target_swim, minf(1.0, delta * 9.0))
+	var swim_pos_off := Vector3(0.025, -0.27, 0.09) * _swim_lower_blend
+	var swim_rot_off := Vector3(-0.78, 0.26, 0.22) * _swim_lower_blend
+
+	_weapon_pivot.position = base_pos + bob_off + Vector3(_sway_offset.x, _sway_offset.y, recoil_pos) + _reload_pos_cur + equip_off + swim_pos_off
 	_weapon_pivot.rotation = Vector3(
 		recoil_pitch + _sway_offset.y * 1.15 - _equip_drop * 0.45,
 		-_sway_offset.x * 1.45,
 		recoil_roll + _strafe_roll_cur
-	) + _reload_rot_cur + dash_rot
+	) + _reload_rot_cur + dash_rot + swim_rot_off
 
 	# Keep the lens on the camera ray while recoil and sway rotate the rifle around the sight.
-	var lock_weight: float = get_optic_alignment_weight()
+	var lock_weight: float = get_optic_alignment_weight() * (1.0 - _swim_lower_blend)
 	if lock_weight > 0.0:
 		var sight: Vector3 = _weapon_pivot.transform * (_optic_centers[idx] as Vector3)
 		_weapon_pivot.position -= Vector3(sight.x, sight.y, 0.0) * lock_weight
@@ -902,10 +938,17 @@ func update_rig(
 		var left_grip_pos: Vector3 = (rpose.get("hand_pos", rest_l_pos) as Vector3) if _reload_active else rest_l_pos
 		var left_rot: Vector3 = (rpose.get("hand_rot", rest_l_rot) as Vector3) if _reload_active else rest_l_rot
 		var left_grip_val: float = float(rpose.get("hand_grip", rest_l_grip)) if _reload_active else rest_l_grip
+		if scanning:
+			left_grip_pos = Vector3(-0.36, 0.095, -0.35)
+			left_rot = Vector3(0.08, 0.12, 0.15)
+			left_grip_val = 0.50
 		# Durante a recarga a mão acompanha exatamente o carregador/ferrolho (sem atraso que descole a mão do pente!)
 		var hand_follow: float = 1.0 if (_reload_active or delta <= 0.0) else (1.0 - exp(-delta * 22.0))
 		_left_glove.position = _left_glove.position.lerp(left_grip_pos, hand_follow)
 		_left_glove.rotation = _left_glove.rotation.lerp(left_rot, hand_follow)
+		if scanning:
+			_scanner.position = _weapon_pivot.to_local(_left_glove.global_position) + Vector3(-0.01, 0.090, -0.027)
+			_scanner.rotation = Vector3(-0.10, 0.16, 0.10)
 		_set_glove_grip(_left_glove, left_grip_val)
 		var l_elbow_dyn: Vector3 = rest_l_elbow + (_left_glove.position - rest_l_pos) * Vector3(0.32, 0.45, 0.25)
 		_align_sleeve(_left_forearm, _left_glove, l_elbow_dyn, 0.161)

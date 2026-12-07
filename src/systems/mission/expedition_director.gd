@@ -31,6 +31,7 @@ var _world: MatchWorld
 var _doors: Array[LaboratorySlidingDoor] = []
 var _circuit_doors: Array[LaboratorySlidingDoor] = []
 var _guards: Array[EnemyBase] = []
+var _sector_guards: Array[Array] = []
 var _console_holders: Dictionary = {}
 var _sample_left: float = 0.0
 var _charge_tether_vfx: CoreIgnitionVFX = null
@@ -53,6 +54,8 @@ func setup(world: MatchWorld) -> void:
 func start_server() -> void:
 	if NetworkManager.is_host():
 		_world.wave_director.begin_exploration()
+		for index: int in SECTOR_NAMES.size():
+			_sector_guards.append(_place_sector_guards(index))
 		_sync_progress.rpc(Stage.ROUTE, 0, false, 0)
 
 
@@ -112,17 +115,27 @@ func _living_players() -> Array[PlayerSoldier]:
 	return players
 
 
-func _start_encounter() -> void:
-	_guards.clear()
-	var roster: Array = GUARDS[sector]
-	var positions: Array = GUARD_POSITIONS[sector]
-	var count: int = mini(positions.size(), roster.size() + maxi(0, _living_players().size() - 1))
+func _place_sector_guards(index: int) -> Array[EnemyBase]:
+	var placed: Array[EnemyBase] = []
+	var roster: Array = GUARDS[index]
+	var positions: Array = GUARD_POSITIONS[index]
+	var count: int = mini(positions.size(), roster.size() + maxi(0, _world.players_container.get_child_count() - 1))
 	for i: int in count:
 		var id: StringName = roster[i % roster.size()]
 		var data: EnemyData = _world.wave_director._load_enemy_data(id)
-		var hp_factor: float = 0.74 if sector == 0 else 0.90
+		var hp_factor: float = 0.74 if index == 0 else 0.90
 		var guard := _world.wave_director.spawn_single_enemy_server(data, positions[i], hp_factor, true, true)
 		if guard != null:
+			guard.expedition_guard_waiting = true
+			placed.append(guard)
+	return placed
+
+
+func _start_encounter() -> void:
+	_guards.clear()
+	for guard: EnemyBase in _sector_guards[sector]:
+		if is_instance_valid(guard) and guard.health > 0.0 and not guard.is_queued_for_deletion():
+			guard.expedition_guard_waiting = false
 			_guards.append(guard)
 	_sync_progress.rpc(stage, sector, true, _guards.size())
 

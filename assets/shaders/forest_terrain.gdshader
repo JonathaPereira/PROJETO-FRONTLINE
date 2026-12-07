@@ -15,22 +15,8 @@ uniform sampler2D moss_rough : filter_linear_mipmap, repeat_enable;
 
 varying vec3 v_world_pos;
 
-float hash21(vec2 p) {
-	p = fract(p * vec2(127.1, 311.7));
-	p += dot(p, p + 41.3);
-	return fract(p.x * p.y);
-}
-
-float noise2d(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(
-		mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
-		f.y
-	);
-}
+// RGB stores trail, moss and detail baked in 32-bit precision over the 112 m terrain.
+uniform sampler2D terrain_masks : filter_linear, repeat_disable;
 
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -39,19 +25,10 @@ void vertex() {
 void fragment() {
 	vec2 uv_l = v_world_pos.xz * 0.16;
 	vec2 uv_m = v_world_pos.xz * 0.22;
-	float macro_n = noise2d(v_world_pos.xz * 0.07);
-	float detail_n = noise2d(v_world_pos.xz * 0.34);
-
-	// Trilhas sinuosas de terra batida cruzando a mata ate a clareira central
-	float trail_warp_x = sin(v_world_pos.z * 0.14) * 2.4;
-	float trail_warp_z = cos(v_world_pos.x * 0.14) * 2.4;
-	float tr_x = 1.0 - smoothstep(2.4, 5.2, abs(v_world_pos.x + trail_warp_x));
-	float tr_z = 1.0 - smoothstep(2.4, 5.2, abs(v_world_pos.z + trail_warp_z));
-	float trail_mask = smoothstep(0.12, 0.94, max(tr_x, tr_z) + (detail_n - 0.5) * 0.25);
-
-	// Clareira rochosa musgosa central + manchas organicas de musgo na mata
-	float center_mask = 1.0 - smoothstep(8.5, 14.5, length(v_world_pos.xz));
-	float moss_mask = clamp(max(center_mask * 0.85, smoothstep(0.56, 0.82, macro_n) * (1.0 - trail_mask * 0.7)), 0.0, 1.0);
+	vec3 masks = texture(terrain_masks, v_world_pos.xz / 112.0 + vec2(0.5)).rgb;
+	float trail_mask = masks.r;
+	float moss_mask = masks.g;
+	float detail_n = masks.b;
 
 	vec3 c_leaves = texture(leaves_albedo, uv_l).rgb * vec3(0.68, 0.76, 0.57);
 	vec3 n_leaves = texture(leaves_normal, uv_l).rgb;

@@ -13,6 +13,7 @@ var _is_open: bool = false
 var _pending_mouse_button: MouseButton = MOUSE_BUTTON_NONE
 var _open_key: Key = KEY_NONE
 var _hovered_idx: int = -1
+var _selection_from_steps: bool = false
 var _sectors: Array[Dictionary] = []
 
 
@@ -35,7 +36,7 @@ func set_wheel_open(open_now: bool, confirm: bool = true) -> void:
 	if _is_open == open_now:
 		return
 	var player: PlayerSoldier = _match_world.get_local_player() if is_instance_valid(_match_world) else null
-	if open_now and (player == null or player.life_state != PlayerSoldier.LifeState.ALIVE or InputDeviceManager.ui_modal_open):
+	if open_now and (player == null or player.life_state != PlayerSoldier.LifeState.ALIVE or InputDeviceManager.is_gameplay_input_blocked()):
 		return
 	_is_open = open_now
 	InputDeviceManager.weapon_wheel_open = open_now
@@ -44,6 +45,7 @@ func set_wheel_open(open_now: bool, confirm: bool = true) -> void:
 	if open_now:
 		_rebuild_sectors(player)
 		_hovered_idx = -1
+		_selection_from_steps = false
 		if not DisplayServer.get_name().to_lower().contains("headless"):
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			get_viewport().warp_mouse(size * 0.5)
@@ -78,18 +80,19 @@ func _exit_tree() -> void:
 func _input(event: InputEvent) -> void:
 	if _match_world == null:
 		return
-	if event is InputEventKey:
-		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
-		if key in OPEN_KEYS:
-			if event.pressed and not event.echo and not _is_open:
+	if InputMap.has_action(&"weapon_wheel"):
+		if event.is_action_pressed(&"weapon_wheel", false) and not _is_open:
+			if event is InputEventKey or event is InputEventMouseButton:
 				InputDeviceManager._set_input_mode(InputDeviceManager.InputMode.KEYBOARD_MOUSE)
-				set_wheel_open(true)
-				if _is_open:
-					_open_key = key
-			elif not event.pressed and key == _open_key and _pending_mouse_button == MOUSE_BUTTON_NONE:
-				set_wheel_open(false)
+			set_wheel_open(true)
 			get_viewport().set_input_as_handled()
 			return
+		elif event.is_action_released(&"weapon_wheel") and _is_open and _pending_mouse_button == MOUSE_BUTTON_NONE:
+			set_wheel_open(false)
+			get_viewport().set_input_as_handled()
+			return
+	if event is InputEventKey:
+		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
 		if _is_open and event.pressed:
 			match key:
 				KEY_LEFT, KEY_UP:
@@ -120,6 +123,7 @@ func _step_selection(direction: int) -> void:
 	if index < 0:
 		index = -1 if direction > 0 else 0
 	_hovered_idx = posmod(index + direction, _sectors.size())
+	_selection_from_steps = true
 	queue_redraw()
 
 
@@ -163,7 +167,7 @@ func _rebuild_sectors(lp: PlayerSoldier) -> void:
 	_sectors.append({
 		"kind": &"bioscan",
 		"title": "SCANNER",
-		"sub": "PULSO SONAR",
+		"sub": "APARELHO DE MÃO",
 		"active": false,
 		"color": Color(0.24, 0.96, 0.72),
 	})
@@ -171,8 +175,10 @@ func _rebuild_sectors(lp: PlayerSoldier) -> void:
 
 func _update_hovered_from_offset(offset: Vector2) -> void:
 	if _sectors.is_empty() or offset.length_squared() < 32.0 * 32.0:
-		_hovered_idx = -1
+		if not _selection_from_steps:
+			_hovered_idx = -1
 	else:
+		_selection_from_steps = false
 		var step: float = TAU / float(_sectors.size())
 		var angle: float = fposmod(offset.angle() + PI * 0.5 + step * 0.5, TAU)
 		_hovered_idx = mini(floori(angle / step), _sectors.size() - 1)

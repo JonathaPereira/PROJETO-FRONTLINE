@@ -1,0 +1,18 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://src/maps/water_volume.gd" id="1_water_vol"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_water"]
+size = Vector3(36, 2.25, 36)
+
+[node name="WaterVolume" type="Area3D"]
+collision_layer = 0
+collision_mask = 12
+monitorable = false
+script = ExtResource("1_water_vol")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_water")
+
+[node name="SurfaceMesh" type="MeshInstance3D" parent="."]
+cast_shadow = 0

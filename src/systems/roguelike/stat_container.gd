@@ -11,6 +11,7 @@ const STAT_FACTOR_LIMITS := {
 		&"mag_size_mult": Vector2(1.0, 1.85),
 		&"aoe_radius_mult": Vector2(1.0, 1.60),
 		&"crit_mult": Vector2(1.0, 1.75),
+		&"recoil_mult": Vector2(0.56, 1.4),
 	},
 	&"turret": {&"damage_mult": Vector2(0.7, 1.45), &"fire_rate_mult": Vector2(0.7, 1.35), &"overload_cd_mult": Vector2(0.52, 1.0), &"range_mult": Vector2(0.7, 1.50), &"max_hp_mult": Vector2(0.7, 1.70)},
 	&"player": {&"dash_cd_mult": Vector2(0.55, 1.0), &"damage_taken_mult": Vector2(0.65, 1.5), &"move_speed_mult": Vector2(0.75, 1.27), &"scrap_gain_mult": Vector2(0.7, 1.35)},

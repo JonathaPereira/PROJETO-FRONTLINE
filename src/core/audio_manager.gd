@@ -118,6 +118,10 @@ var _music_active_idx: int = 0
 var _current_music_id: StringName = &""
 var _music_tween: Tween = null
 var _core_alarm_cd: float = 0.0
+var _underwater_active: bool = false
+var _underwater_sfx_fx_idx: int = -1
+var _underwater_music_fx_idx: int = -1
+var _water_splash_cd: float = 0.0
 var _hit_marker_cd: float = 0.0
 var _damage_audio_cd: float = 0.0
 var _assault_last_shot_msec: Dictionary = {}
@@ -147,6 +151,7 @@ func _process(delta: float) -> void:
 	_core_alarm_cd = maxf(0.0, _core_alarm_cd - delta)
 	_hit_marker_cd = maxf(0.0, _hit_marker_cd - delta)
 	_damage_audio_cd = maxf(0.0, _damage_audio_cd - delta)
+	_water_splash_cd = maxf(0.0, _water_splash_cd - delta)
 	_update_listener()
 	_tick_encounter_music(delta)
 
@@ -539,8 +544,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _build_audio_buses() -> void:
-	_ensure_audio_bus(MUSIC_BUS, &"Master")
-	_ensure_audio_bus(SFX_BUS, &"Master")
+	var mus_idx: int = _ensure_audio_bus(MUSIC_BUS, &"Master")
+	var sfx_idx: int = _ensure_audio_bus(SFX_BUS, &"Master")
+	_underwater_sfx_fx_idx = _ensure_underwater_lowpass(sfx_idx)
+	_underwater_music_fx_idx = _ensure_underwater_lowpass(mus_idx)
 	var master: int = AudioServer.get_bus_index(&"Master")
 	for i: int in AudioServer.get_bus_effect_count(master):
 		var existing: AudioEffect = AudioServer.get_bus_effect(master, i)
@@ -552,6 +559,58 @@ func _build_audio_buses() -> void:
 	limiter.ceiling_db = -1.0
 	limiter.release = 0.12
 	AudioServer.add_bus_effect(master, limiter)
+
+
+func _ensure_underwater_lowpass(bus_idx: int) -> int:
+	if bus_idx < 0:
+		return -1
+	for i: int in AudioServer.get_bus_effect_count(bus_idx):
+		if AudioServer.get_bus_effect(bus_idx, i) is AudioEffectLowPassFilter:
+			AudioServer.set_bus_effect_enabled(bus_idx, i, false)
+			return i
+	var lp := AudioEffectLowPassFilter.new()
+	lp.cutoff_hz = 540.0
+	lp.resonance = 0.82
+	AudioServer.add_bus_effect(bus_idx, lp)
+	var idx: int = AudioServer.get_bus_effect_count(bus_idx) - 1
+	AudioServer.set_bus_effect_enabled(bus_idx, idx, false)
+	return idx
+
+
+func set_underwater_filter(active: bool) -> void:
+	if _underwater_active == active:
+		return
+	_underwater_active = active
+	if _is_headless():
+		return
+	var sfx_idx: int = AudioServer.get_bus_index(SFX_BUS)
+	if sfx_idx >= 0 and _underwater_sfx_fx_idx >= 0:
+		AudioServer.set_bus_effect_enabled(sfx_idx, _underwater_sfx_fx_idx, active)
+	var mus_idx: int = AudioServer.get_bus_index(MUSIC_BUS)
+	if mus_idx >= 0 and _underwater_music_fx_idx >= 0:
+		AudioServer.set_bus_effect_enabled(mus_idx, _underwater_music_fx_idx, active)
+
+
+func is_underwater_filter_active() -> bool:
+	return _underwater_active
+
+
+func play_water_splash(world_pos: Vector3, entering: bool = true) -> void:
+	if _is_headless() or _water_splash_cd > 0.0:
+		return
+	_water_splash_cd = 0.18
+	var cue: StringName = &"impact_water" if entering else &"step_water_1"
+	if not _streams.has(cue):
+		cue = &"step_water_0"
+	play_sfx_3d(cue, world_pos, 0.12, -2.5 if entering else -6.0)
+
+
+func play_swim_stroke(world_pos: Vector3) -> void:
+	if _is_headless():
+		return
+	var variant: int = _rng.randi_range(0, 2)
+	var cue: StringName = SurfaceAudio.footstep_id(&"water", variant)
+	play_sfx_3d(cue, world_pos, 0.14, -7.5)
 
 
 func _ensure_audio_bus(bus_name: StringName, send: StringName) -> int:

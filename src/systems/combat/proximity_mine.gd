@@ -58,11 +58,10 @@ func _physics_process(delta: float) -> void:
 		return
 
 	for node: Node in get_tree().get_nodes_in_group(&"enemies"):
-		var enemy := node as Node3D
+		var enemy := node as EnemyBase
 		if enemy == null or not is_instance_valid(enemy):
 			continue
-		var dist: float = Vector2(enemy.global_position.x - global_position.x, enemy.global_position.z - global_position.z).length()
-		if dist <= TRIGGER_RADIUS:
+		if enemy.global_position.distance_squared_to(global_position) <= TRIGGER_RADIUS * TRIGGER_RADIUS:
 			_detonate()
 			return
 
@@ -74,12 +73,11 @@ func _detonate() -> void:
 
 	var targets: Array[Node] = get_tree().get_nodes_in_group(&"enemies").duplicate()
 	for node: Node in targets:
-		var enemy := node as Node3D
+		var enemy := node as EnemyBase
 		if enemy == null or not is_instance_valid(enemy):
 			continue
-		var dist: float = Vector2(enemy.global_position.x - global_position.x, enemy.global_position.z - global_position.z).length()
-		if dist <= effect_radius and enemy.has_method("apply_damage"):
-			enemy.call("apply_damage", effect_power, owner_peer_id, &"equipment")
+		if enemy.global_position.distance_squared_to(global_position) <= effect_radius * effect_radius:
+			enemy.apply_damage(effect_power, owner_peer_id, &"equipment", false, false, &"mine")
 
 	_spawn_explosion_rpc.rpc(global_position, effect_radius)
 	queue_free()

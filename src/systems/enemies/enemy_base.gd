@@ -23,7 +23,9 @@ var is_shocked: bool = false
 
 var _shot_hitbox: Area3D
 var _weakpoint: CollisionShape3D
-var _weakpoint_glow: MeshInstance3D
+var _exposed_joint: CollisionShape3D
+var _armor_plate: CollisionShape3D
+var expedition_guard_waiting: bool = false
 var _hitbox_body_center: Vector3 = Vector3(0.0, 0.68, 0.0)
 var _critical_multiplier: float = 1.65
 var _stagger_left: float = 0.0
@@ -69,6 +71,8 @@ var _prev_visual_pos: Vector3 = Vector3.ZERO
 var _audio_move_distance: float = 0.0
 var _uses_movement_audio: bool = false
 var _smoothed_move_speed: float = 0.0
+var is_in_water_volume: bool = false
+var _water_volumes: Array[Node] = []
 var _disp_accum: Vector2 = Vector2.ZERO
 var _disp_time: float = 0.0
 var _last_disp_speed: float = 0.0
@@ -182,8 +186,9 @@ func _setup_shot_hitbox() -> void:
 			_add_hit_volume(_hitbox_body_center, Vector3(1.47, 0.84, 1.93))
 			for side: float in [-1.0, 1.0]:
 				_add_hit_volume(Vector3(side * 1.17, 0.87, 0.13), Vector3(0.64, 0.31, 1.30))
-			_add_hit_volume(Vector3(0.0, 1.04, 1.25), Vector3(1.94, 1.12, 0.22))
+			_armor_plate = _add_hit_volume(Vector3(0.0, 1.04, 1.25), Vector3(1.94, 1.12, 0.22))
 			_weakpoint = _add_hit_volume(Vector3(0.0, 1.74, 1.17), Vector3(0.58, 0.26, 0.39))
+			_exposed_joint = _add_hit_volume(Vector3(0.0, 1.27, -0.95), Vector3(0.54, 0.44, 0.28))
 		&"enemy_boss":
 			_critical_multiplier = 1.40
 			_hitbox_body_center = Vector3(0.0, 2.85, -0.25)
@@ -216,11 +221,8 @@ func _setup_shot_hitbox() -> void:
 			_add_hit_volume(_hitbox_body_center, Vector3(1.13, 0.58, 1.48) * model_scale)
 			for side: float in [-1.0, 1.0]:
 				_add_hit_volume(Vector3(side * 0.80, 0.61, 0.06) * model_scale, Vector3(0.52, 0.26, 1.07) * model_scale)
-			var weak_center := Vector3(0.0, 0.88, 0.58) if eid != &"enemy_brute" else Vector3(0.0, 0.94, -0.29)
+			var weak_center := Vector3(0.0, 0.88, 0.63)
 			_weakpoint = _add_hit_volume(weak_center * model_scale, Vector3(0.38, 0.30, 0.58) * model_scale)
-
-	if _uses_movement_audio and eid not in [&"enemy_saboteur", &"enemy_leaper", &"enemy_shieldbearer"]:
-		_build_weakpoint_glow()
 
 
 func _update_movement_audio(distance: float) -> void:
@@ -235,26 +237,6 @@ func _update_movement_audio(distance: float) -> void:
 		_audio_move_distance -= stride
 		var source: Vector3 = get_shot_body_center() if self is EnemySupport else global_position + Vector3.UP * 0.35
 		AudioManager.play_enemy_cue(enemy_data.id, &"move", source)
-
-
-func _build_weakpoint_glow() -> void:
-	var area_size: Vector3 = (_weakpoint.shape as BoxShape3D).size
-	var lens := SphereMesh.new()
-	lens.radius = area_size.x * 0.31
-	lens.height = lens.radius * 2.0
-	lens.radial_segments = 18
-	lens.rings = 10
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.46, 0.16, 0.035)
-	material.emission_enabled = true
-	material.emission = Color(0.96, 0.39, 0.09)
-	material.emission_energy_multiplier = 0.76
-	_weakpoint_glow = MeshInstance3D.new()
-	_weakpoint_glow.mesh = lens
-	_weakpoint_glow.material_override = material
-	_weakpoint_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_shot_hitbox.add_child(_weakpoint_glow)
-	_weakpoint_glow.position = _weakpoint.position
 
 
 func _add_hit_volume(center: Vector3, size: Vector3) -> CollisionShape3D:
@@ -279,7 +261,7 @@ func critical_damage_factor() -> float:
 	return _critical_multiplier
 
 
-func projectile_damage_factor(_incoming_direction: Vector3, _critical: bool) -> float:
+func projectile_damage_factor(_incoming_direction: Vector3, _critical: bool, _shape_index: int = -1) -> float:
 	return 1.0
 
 
@@ -290,7 +272,13 @@ func is_weakpoint_open() -> bool:
 func is_weakpoint_shape(shape_index: int) -> bool:
 	if _weakpoint == null or shape_index < 0 or not is_weakpoint_open():
 		return false
-	return _shot_hitbox.shape_owner_get_owner(_shot_hitbox.shape_find_owner(shape_index)) == _weakpoint
+	var volume: Object = _shot_hitbox.shape_owner_get_owner(_shot_hitbox.shape_find_owner(shape_index))
+	return volume == _weakpoint or (_exposed_joint != null and volume == _exposed_joint)
+
+
+func is_armor_shape(shape_index: int) -> bool:
+	return _armor_plate != null and shape_index >= 0 and _shot_hitbox.shape_owner_get_owner(
+		_shot_hitbox.shape_find_owner(shape_index)) == _armor_plate
 
 
 func _get_hp_bar_height() -> float:
@@ -405,6 +393,9 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if not NetworkManager.is_host() or _is_dead:
 		return
+	if expedition_guard_waiting:
+		velocity = Vector3.ZERO
+		return
 
 	_attack_cooldown_left = maxf(0.0, _attack_cooldown_left - delta)
 	_thermal_cooldown = maxf(0.0, _thermal_cooldown - delta)
@@ -508,6 +499,8 @@ func _physics_process(delta: float) -> void:
 		var slow_factor: float = _slow_multiplier if is_slowed else 1.0
 		if is_shocked:
 			slow_factor *= 0.80
+		if is_in_water_volume:
+			slow_factor *= 0.85 if is_in_group(&"boss") else 0.68
 		var spd: float = base_speed * map_mult * slow_factor * (0.42 if _stagger_left > 0.0 else 1.0)
 		velocity.x = move_dir.x * spd
 		velocity.z = move_dir.z * spd
@@ -521,8 +514,27 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = -0.5
 	move_and_slide()
-	if global_position.y < 0.0:
-		global_position.y = 0.0
+	var floor_min_y: float = -3.8 if (is_in_water_volume or _map_has_water_volumes()) else 0.0
+	if global_position.y < floor_min_y:
+		global_position.y = floor_min_y
+
+
+func enter_water(_surface_y: float, volume: Node = null) -> void:
+	if volume != null and not _water_volumes.has(volume):
+		_water_volumes.append(volume)
+	is_in_water_volume = true
+
+
+func exit_water(volume: Node = null) -> void:
+	if volume != null:
+		_water_volumes.erase(volume)
+	else:
+		_water_volumes.clear()
+	is_in_water_volume = not _water_volumes.is_empty()
+
+
+func _map_has_water_volumes() -> bool:
+	return is_inside_tree() and not get_tree().get_nodes_in_group(&"water_volumes").is_empty()
 
 
 func _tick_special_motion(_delta: float) -> bool:
@@ -652,7 +664,7 @@ func _spawn_reaction_vfx_rpc(p_reaction_id: StringName, origin: Vector3, chain_t
 	AudioManager.play_explosion_at(origin, 3.2)
 
 
-func apply_damage(amount: float, attacker_peer_id: int = 0, source_type: StringName = &"weapon", is_critical: bool = false, direct_impact: bool = false) -> void:
+func apply_damage(amount: float, attacker_peer_id: int = 0, source_type: StringName = &"weapon", is_critical: bool = false, direct_impact: bool = false, feedback: StringName = &"") -> void:
 	if not NetworkManager.is_host() or _is_dead or amount <= 0.0:
 		return
 
@@ -677,9 +689,10 @@ func apply_damage(amount: float, attacker_peer_id: int = 0, source_type: StringN
 	var match_world := get_tree().get_first_node_in_group(&"match_world")
 	if match_world != null and match_world.has_method("on_damage_dealt"):
 		match_world.call("on_damage_dealt", attacker_peer_id, dealt, source_type, is_critical)
-		if is_critical:
-			match_world.call("spawn_floating_text_server", get_weakpoint_position() + Vector3.UP * 0.20,
-				"CR\u00cdTICO!", Color(1.0, 0.73, 0.19))
+		var display_kind: StringName = &"shot" if direct_impact else feedback
+		if dealt > 0.0 and not display_kind.is_empty():
+			match_world.show_enemy_damage_server(attacker_peer_id,
+				global_position + Vector3.UP * (_get_hp_bar_height() + 0.20), dealt, display_kind, is_critical)
 
 	# Sinergia Lendária: Choque Térmico (alvo congelado ou incendiado recebe explosão térmica)
 	if (
@@ -1101,8 +1114,6 @@ func _update_visuals(delta: float) -> void:
 
 	if _shot_hitbox != null:
 		_shot_hitbox.rotation.y = facing_yaw
-	if _weakpoint_glow != null:
-		_weakpoint_glow.visible = is_weakpoint_open()
 	_stagger_pose_left = maxf(0.0, _stagger_pose_left - delta)
 	if visual_root != null:
 		visual_root.rotation.x = -0.13 * sin(PI * _stagger_pose_left / 0.11)

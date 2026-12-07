@@ -98,3 +98,7 @@ Modelos glTF com texturas PBR de 1K. [Licença CC0 da Poly Haven](https://polyha
 - Caixas de ferramentas da inserção e da Manutenção, com modelagem e texturas de John Hutcheson e rig de Yann Kervran. [Metal Tool Chest](https://polyhaven.com/a/metal_tool_chest)
 - Compressores da Manutenção, por Brian Speight. [Old Military Compressor](https://polyhaven.com/a/old_military_compressor)
 - Luminárias dos corredores e salas, por Kuutti Siitonen. [Hanging Industrial Lamp](https://polyhaven.com/a/hanging_industrial_lamp)
+
+## Bosque do Bunker
+
+- Árvore de copa larga de Rico Cilliers, com texturas PBR 1K e malha otimizada para instanciamento no Godot. [Tree Small 02](https://polyhaven.com/a/tree_small_02) · [Licença CC0](https://polyhaven.com/license)

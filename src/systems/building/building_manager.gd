@@ -496,6 +496,10 @@ func _process_structure_management_input(local_player: PlayerSoldier) -> void:
 		request_cycle_turret_priority.rpc_id(1)
 
 	if using_pad:
+		if Input.is_action_just_pressed("toggle_manual_turret"):
+			request_toggle_manual_turret.rpc_id(1)
+		if Input.is_action_just_pressed("dismantle_structure"):
+			request_dismantle_nearest_structure.rpc_id(1)
 		# Segurar [X] (0.35s) perto de uma torreta assume controle manual direto
 		if Input.is_action_pressed("reload") and local_player.find_nearest_controllable_turret(5.2) != null:
 			_x_hold_time += dt

@@ -8,6 +8,7 @@ const LAYER_COVER: int = 2
 
 const TERRAIN_SHADER: Shader = preload("res://assets/shaders/desert_terrain.gdshader")
 const FOREST_TERRAIN_SHADER: Shader = preload("res://assets/shaders/forest_terrain.gdshader")
+const FOREST_TERRAIN_MASKS_PATH := "res://assets/textures/pbr/forest_terrain_masks.png"
 const HAZARD_MATERIAL: ShaderMaterial = preload("res://assets/shaders/map_hazard_metal.tres")
 const WATER_SHADER: Shader = preload("res://assets/shaders/water_surface.gdshader")
 const LAVA_SHADER: Shader = preload("res://assets/shaders/lava_hazard.gdshader")
@@ -18,13 +19,15 @@ const CARGO_CRATE_MODEL: String = "res://assets/models/environment/wooden_crate_
 const FORT_MODEL: String = "res://assets/models/environment/modular_fort_01/modular_fort_01_1k.gltf"
 const FOREST_CANOPY_MODEL: String = "res://assets/models/nature/pine_sapling_small/pine_sapling_small_1k.gltf"
 
-var core_spawn_position: Vector3 = Vector3.ZERO
-var player_spawn_points: Array[Vector3] = [
+const DEFAULT_PLAYER_SPAWNS: Array[Vector3] = [
 	Vector3(-5.0, 0.0, -5.0),
 	Vector3(5.0, 0.0, -5.0),
 	Vector3(-5.0, 0.0, 5.0),
 	Vector3(5.0, 0.0, 5.0),
 ]
+var core_spawn_position: Vector3 = Vector3.ZERO
+var player_spawn_points: Array[Vector3] = DEFAULT_PLAYER_SPAWNS.duplicate()
+var woods: BunkerWoods
 var enemy_spawn_points: Array[Vector3] = [
 	Vector3(0.0, 0.0, -43.0),
 	Vector3(0.0, 0.0, 43.0),
@@ -86,6 +89,8 @@ var _walkway_edge_material: StandardMaterial3D
 @onready var _outdoor_sky: Sky = world_environment.environment.sky if world_environment != null else null
 @onready var main_sun_light: DirectionalLight3D = get_node_or_null("DirectionalLight3D")
 @onready var fill_light: DirectionalLight3D = get_node_or_null("FillLight3D")
+@onready var _base_sun_rotation: Vector3 = main_sun_light.rotation_degrees if main_sun_light != null else Vector3.ZERO
+@onready var _base_sun_shadow_reach: float = main_sun_light.directional_shadow_max_distance if main_sun_light != null else 110.0
 
 
 func _ready() -> void:
@@ -96,6 +101,9 @@ func _ready() -> void:
 
 func apply_layout_variant(variant_id: StringName) -> void:
 	layout_variant = variant_id
+	core_spawn_position = Vector3.ZERO
+	player_spawn_points.assign(DEFAULT_PLAYER_SPAWNS)
+	woods = null
 	interior_roof_root = null
 	expedition_decks.clear()
 	if geometry_root != null:
@@ -120,11 +128,18 @@ func set_interior_roof_visible(show_roof: bool) -> void:
 
 func _build_variant_geometry() -> void:
 	exploration_salvage_points.clear()
+	core_spawn_position = Vector3.ZERO
+	player_spawn_points = [
+		Vector3(-4.0, 0.0, 7.0),
+		Vector3(4.0, 0.0, 7.0),
+		Vector3(-4.0, 0.0, -7.0),
+		Vector3(4.0, 0.0, -7.0),
+	]
 	match layout_variant:
 		&"canyon_depot":
 			_build_canyon_depot_geometry()
 		&"coastal_rig":
-			_build_coastal_rig_geometry()
+			CoastalLakeReworkBuilder.build(self)
 		&"dense_forest":
 			_build_dense_forest_geometry()
 		&"lava_caldera":
@@ -139,7 +154,7 @@ func _build_variant_geometry() -> void:
 			ExpeditionLaboratory.build(self)
 		BunkerWoods.MAP_ID:
 			var scene := load("res://src/maps/bunker_woods.tscn") as PackedScene
-			var woods := scene.instantiate() as BunkerWoods
+			woods = scene.instantiate() as BunkerWoods
 			geometry_root.add_child(woods)
 			woods.compose(self)
 		_:
@@ -2384,7 +2399,8 @@ func _apply_biome_atmosphere(variant_id: StringName) -> void:
 				env.ambient_light_color = Color(0.63, 0.70, 0.64)
 				env.ambient_light_energy = 0.33
 				env.fog_light_color = Color(0.52, 0.59, 0.53)
-				env.fog_density = 0.0025
+				env.fog_density = 0.0029
+				env.background_energy_multiplier = 0.77
 				env.tonemap_exposure = 1.05
 			&"dense_forest":
 				env.ambient_light_color = Color(0.45, 0.66, 0.50)
@@ -2446,6 +2462,8 @@ func _apply_biome_atmosphere(variant_id: StringName) -> void:
 				env.tonemap_exposure = 1.06
 
 	if main_sun_light != null:
+		main_sun_light.rotation_degrees = _base_sun_rotation
+		main_sun_light.directional_shadow_max_distance = _base_sun_shadow_reach
 		main_sun_light.shadow_enabled = variant_id not in [CircularLaboratoryBuilder.MAP_ID, ExpeditionLaboratory.MAP_ID]
 		match variant_id:
 			&"coastal_rig":
@@ -2453,7 +2471,9 @@ func _apply_biome_atmosphere(variant_id: StringName) -> void:
 				main_sun_light.light_energy = 1.37
 			BunkerWoods.MAP_ID:
 				main_sun_light.light_color = Color(1.0, 0.92, 0.73)
-				main_sun_light.light_energy = 1.46
+				main_sun_light.light_energy = 1.42
+				main_sun_light.rotation_degrees = Vector3(-41.0, 49.0, 0.0)
+				main_sun_light.directional_shadow_max_distance = 55.0
 			&"dense_forest":
 				main_sun_light.light_color = Color(0.84, 0.96, 0.78)
 				main_sun_light.light_energy = 1.16
@@ -2780,6 +2800,7 @@ func _build_dense_forest_geometry() -> void:
 	var forest_ground := ShaderMaterial.new()
 	forest_ground.shader = FOREST_TERRAIN_SHADER
 	if not DisplayServer.get_name().to_lower().contains("headless"):
+		forest_ground.set_shader_parameter("terrain_masks", load(FOREST_TERRAIN_MASKS_PATH))
 		for tex_cfg: Array in [
 			["leaves", "res://assets/textures/pbr/forest_leaves_02/forest_leaves_02"],
 			["mud", "res://assets/textures/pbr/mud_forest/mud_forest"],
@@ -2901,14 +2922,38 @@ func _build_dense_forest_geometry() -> void:
 
 
 func _optimize_forest_horizon(horizon: Node3D) -> void:
+	var batches: Dictionary = {}
+	var horizon_inverse: Transform3D = horizon.global_transform.affine_inverse()
 	for child: Node in horizon.get_children():
-		# A malha do chão fica diretamente no horizonte. Só a vegetação externa usa esse ajuste.
 		if child is MeshInstance3D:
 			continue
+		var model: Node3D = child as Node3D
+		var quadrant := Vector2i(int(model.position.x >= 0.0), int(model.position.z >= 0.0))
 		for node: Node in child.find_children("*", "MeshInstance3D", true, false):
 			var foliage := node as MeshInstance3D
-			foliage.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			foliage.lod_bias = 0.65
+			if foliage.mesh == null:
+				continue
+			var material: Material = foliage.material_override
+			var key: Array = [quadrant, foliage.mesh.get_instance_id(), material.get_instance_id() if material != null else 0]
+			if not batches.has(key):
+				batches[key] = {"mesh": foliage.mesh, "material": material, "transforms": []}
+			(batches[key]["transforms"] as Array).append(horizon_inverse * foliage.global_transform)
+		child.queue_free()
+	for data: Dictionary in batches.values():
+		var transforms: Array = data["transforms"]
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.mesh = data["mesh"]
+		multi.instance_count = transforms.size()
+		for index: int in transforms.size():
+			multi.set_instance_transform(index, transforms[index])
+		var batch := MultiMeshInstance3D.new()
+		batch.name = "ForestHorizonBatch"
+		batch.multimesh = multi
+		batch.material_override = data["material"]
+		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		batch.lod_bias = 0.65
+		horizon.add_child(batch, true)
 
 
 func _add_forest_clearings() -> void:

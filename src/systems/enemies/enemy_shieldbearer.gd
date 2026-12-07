@@ -8,8 +8,8 @@ const ARMOR_FEEDBACK_COOLDOWN_MS: int = 380
 var _next_armor_feedback_msec: int = 0
 
 
-func projectile_damage_factor(incoming_direction: Vector3, critical: bool) -> float:
-	if critical:
+func projectile_damage_factor(incoming_direction: Vector3, critical: bool, shape_index: int = -1) -> float:
+	if critical or (shape_index >= 0 and not is_armor_shape(shape_index)):
 		return 1.0
 	var attack := Vector2(incoming_direction.x, incoming_direction.z)
 	if attack.length_squared() < 0.0001:

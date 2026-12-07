@@ -6,14 +6,13 @@ extends Control
 signal start_match_requested(map_id: StringName)
 signal solo_match_requested(player_name: String, map_id: StringName)
 signal story_mission_requested(player_name: String, mission_index: int)
+signal back_to_menu_requested
 
 const MAP_IDS: Array[StringName] = [
 	&"outpost_alpha",
 	&"coastal_rig",
-	&"dense_forest",
 	&"canyon_depot",
 	&"lava_caldera",
-	&"frontier_valley",
 	&"subterranean_bunker",
 	CircularLaboratoryBuilder.MAP_ID,
 	ExpeditionLaboratory.MAP_ID,
@@ -66,6 +65,7 @@ var _active_tab: int = 0
 var _loadout_row: HBoxContainer = null
 var _loadout_select: OptionButton = null
 var _progression_check: CheckButton = null
+var _back_menu_btn: Button = null
 
 
 func _ready() -> void:
@@ -145,6 +145,19 @@ func _ready() -> void:
 		quit_btn.pressed.connect(func() -> void:
 			get_tree().quit(0)
 		)
+	var action_row := get_node_or_null("Center/Panel/VBox/ActionRow") as HBoxContainer
+	if action_row != null:
+		_back_menu_btn = Button.new()
+		_back_menu_btn.name = "BackToMenuButton"
+		_back_menu_btn.text = "← MENU"
+		_back_menu_btn.custom_minimum_size = Vector2(110, 0)
+		_back_menu_btn.pressed.connect(func() -> void:
+			AudioManager.play_sfx(&"ui_click", 0.03)
+			back_to_menu_requested.emit()
+		)
+		_back_menu_btn.mouse_entered.connect(func() -> void: AudioManager.play_sfx(&"ui_hover", 0.04))
+		action_row.add_child(_back_menu_btn)
+		action_row.move_child(_back_menu_btn, 0)
 
 	for btn: Button in [tab_play_btn, tab_story_btn, tab_multi_btn, solo_btn, host_btn, join_btn, start_btn, disconnect_btn, options_btn, fullscreen_btn, quit_btn]:
 		if btn != null:
@@ -164,8 +177,18 @@ func _ready() -> void:
 
 	_switch_tab(0)
 	_refresh_buttons(false)
-	if not DisplayServer.get_name().to_lower().contains("headless"):
+	if visible and not DisplayServer.get_name().to_lower().contains("headless"):
 		solo_btn.grab_focus()
+
+
+func open_mode_tab(tab_idx: int) -> void:
+	visible = true
+	_switch_tab(clampi(tab_idx, 0, 2))
+	if not DisplayServer.get_name().to_lower().contains("headless"):
+		if tab_idx == 2 and host_btn != null:
+			host_btn.grab_focus()
+		elif solo_btn != null:
+			solo_btn.grab_focus()
 
 
 func _play_entrance_animation() -> void:

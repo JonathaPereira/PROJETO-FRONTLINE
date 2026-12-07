@@ -12,6 +12,8 @@ var dash_pressed: bool = false
 var sprint_pressed: bool = false
 var crouch_pressed: bool = false
 var jump_sequence: int = 0
+var jump_held: bool = false
+var swim_look_pitch: float = 0.0
 var interact_held: bool = false
 var selected_weapon_index: int = 0
 var equip_1_pressed: bool = false
@@ -35,6 +37,7 @@ func configure_authority(owner_peer_id: int) -> void:
 			^".:move_input",
 			^".:aim_world_pos",
 			^".:aim_at_enemy",
+			^".:swim_look_pitch",
 		]:
 			config.add_property(prop)
 			config.property_set_replication_mode(prop, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
@@ -45,6 +48,7 @@ func configure_authority(owner_peer_id: int) -> void:
 			^".:sprint_pressed",
 			^".:crouch_pressed",
 			^".:jump_sequence",
+			^".:jump_held",
 			^".:interact_held",
 			^".:selected_weapon_index",
 			^".:equip_1_pressed",

@@ -325,13 +325,14 @@ func resume_after_stage_portal(
 
 
 func schedule_drop_pod_spawn(
-	enemy_data: EnemyData, landing_pos: Vector3, delay: float = SpawnArrivalVFX.DROP_POD_DURATION
+	enemy_data: EnemyData, landing_pos: Vector3, delay: float = SpawnArrivalVFX.DROP_POD_DURATION,
+	entry_mode: int = SpawnArrivalVFX.EntryMode.DROP_POD
 ) -> void:
 	if not NetworkManager.is_host() or enemy_data == null:
 		return
 	var world := get_tree().get_first_node_in_group(&"match_world") as MatchWorld
 	if world != null:
-		world.trigger_spawn_arrival_server(landing_pos, SpawnArrivalVFX.EntryMode.DROP_POD, enemy_data.id)
+		world.trigger_spawn_arrival_server(landing_pos, entry_mode, enemy_data.id)
 	_pending_drop_pods.append({
 		"data": enemy_data,
 		"pos": landing_pos,
@@ -499,7 +500,10 @@ func _process_spawning(delta: float) -> void:
 		pos += Vector3(randf_range(-1.5, 1.5), 0.0, randf_range(-1.5, 1.5))
 		var entry_mode: int = classify_spawn_entry_mode(data.id, current_wave_index, _is_enclosed_map()) if data != null else SpawnArrivalVFX.EntryMode.TUNNEL_BREACH
 		var pod_points: Array[Vector3] = _get_drop_pod_points() if entry_mode == SpawnArrivalVFX.EntryMode.DROP_POD else ([] as Array[Vector3])
-		if entry_mode == SpawnArrivalVFX.EntryMode.DROP_POD and not pod_points.is_empty():
+		var world := get_tree().get_first_node_in_group(&"match_world") as MatchWorld
+		if world != null and world.expedition != null:
+			schedule_drop_pod_spawn(data, pos, SpawnArrivalVFX.RIFT_OPEN_TIME, SpawnArrivalVFX.EntryMode.TEMPORAL_RIFT)
+		elif entry_mode == SpawnArrivalVFX.EntryMode.DROP_POD and not pod_points.is_empty():
 			var landing: Vector3 = pod_points[posmod(_drop_pod_cursor, pod_points.size())]
 			_drop_pod_cursor += 1
 			landing += Vector3(randf_range(-1.1, 1.1), 0.0, randf_range(-1.1, 1.1))

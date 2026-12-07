@@ -143,7 +143,7 @@ func _ready() -> void:
 		_hp_bar = WorldHPBar.new()
 		_hp_bar.position = Vector3(0.0, 2.4, 0.0)
 		add_child(_hp_bar)
-		_hp_bar.setup(1.5, Color(0.25, 0.85, 1.0))
+		_hp_bar.setup(1.5, Color(0.25, 0.85, 1.0), true)
 
 		_upgrade_ring = MeshInstance3D.new()
 		var torus := TorusMesh.new()
@@ -159,7 +159,7 @@ func _ready() -> void:
 			_status_lbl.position = Vector3(0.0, 2.75, 0.0)
 			_status_lbl.pixel_size = 0.0085
 			_status_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			_status_lbl.no_depth_test = true
+			_status_lbl.no_depth_test = false
 			_status_lbl.font_size = 18
 			add_child(_status_lbl)
 	_update_visuals(0.0)
@@ -779,8 +779,7 @@ func _update_visuals(delta: float = 0.0) -> void:
 				_upgrade_ring.material_override = rmat
 	if _hp_bar != null:
 		var ratio: float = health / maxf(1.0, max_health)
-		var bar_col := Color(0.68, 0.45, 1.0) if emp_jammed_timer > 0.0 else (Color(1.0, 0.82, 0.20) if overclock_remaining > 0.0 else Color(0.25, 0.85, 1.0))
-		_hp_bar.update_ratio(ratio, overclock_remaining > 0.0 or emp_jammed_timer > 0.0, bar_col)
+		_hp_bar.update_ratio(ratio, emp_jammed_timer > 0.0, Color(0.25, 0.85, 1.0), ceili(health), roundi(max_health))
 	if _status_lbl != null:
 		var romans: Array[String] = ["I", "II", "III", "IV", "V"]
 		var mk_str: String = romans[clampi(upgrade_level - 1, 0, 4)]

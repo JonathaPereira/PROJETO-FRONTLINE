@@ -3,14 +3,11 @@ extends Control
 ## Radar circular tático estilo mockup Godot 4 projetando terreno, perigos orgânicos, CORE, estruturas e unidades.
 
 const MAP_HALF_EXTENT: float = 50.0
+const SCAN_RANGE: float = 35.0
 
 var _match_world: MatchWorld = null
 var _sweep_angle: float = 0.0
 var bio_scanner_active: bool = true
-var _bio_pulse_timer: float = 1.2
-var _bio_pulse_progress: float = 1.0
-var _bio_pulse_origin_world: Vector3 = Vector3.ZERO
-var _bio_echoes: Array[Dictionary] = []
 var last_bio_threat_count: int = 0
 var last_bio_elite_count: int = 0
 
@@ -20,33 +17,34 @@ func bind_match_world(mw: MatchWorld) -> void:
 
 
 func trigger_bio_scanner_pulse(play_audio: bool = true) -> int:
-	_bio_pulse_progress = 0.0
-	_bio_pulse_timer = 0.0
 	var lp: PlayerSoldier = _match_world.get_local_player() if _match_world != null else null
-	_bio_pulse_origin_world = lp.global_position if (lp != null and is_instance_valid(lp)) else Vector3.ZERO
-	_bio_echoes.clear()
+	if not bio_scanner_active or lp == null or lp.life_state != PlayerSoldier.LifeState.ALIVE:
+		return 0
 	var total_threats: int = 0
 	var elite_threats: int = 0
-	if _match_world != null:
-		for node: Node in get_tree().get_nodes_in_group(&"enemies"):
-			var e := node as EnemyBase
-			if e == null or not is_instance_valid(e):
-				continue
-			total_threats += 1
-			var is_heavy: bool = e.is_in_group(&"bosses") or (e.enemy_data != null and e.enemy_data.id in [
-				&"enemy_boss", &"enemy_brute", &"enemy_shieldbearer", &"enemy_leaper", &"enemy_artillery", &"enemy_support", &"enemy_saboteur"
-			])
-			if is_heavy:
-				elite_threats += 1
-			_bio_echoes.append({
-				"pos": e.global_position,
-				"age": 0.0,
-				"max_age": 2.4,
-				"is_heavy": is_heavy,
-				"is_boss": e.is_in_group(&"bosses"),
-			})
+	var nearest_dist: float = SCAN_RANGE * SCAN_RANGE
+	var nearest: Vector3 = Vector3.ZERO
+	for node: Node in _match_world.enemies_container.get_children():
+		var enemy := node as EnemyBase
+		if enemy == null or enemy.health <= 0.0 or enemy.is_queued_for_deletion():
+			continue
+		var offset: Vector3 = enemy.global_position - lp.global_position
+		var distance: float = offset.length_squared()
+		if distance > SCAN_RANGE * SCAN_RANGE:
+			continue
+		total_threats += 1
+		if distance <= nearest_dist:
+			nearest_dist = distance
+			nearest = offset
+		if enemy.enemy_data != null and enemy.enemy_data.id not in [&"enemy_horde", &"enemy_runner"]:
+			elite_threats += 1
 	last_bio_threat_count = total_threats
 	last_bio_elite_count = elite_threats
+	var facing: Vector3 = PlayerSoldier.compute_fps_forward_dir(lp.fps_yaw_rad, 0.0) if lp.is_fps_mode() else Vector3(sin(lp.aim_yaw), 0, cos(lp.aim_yaw))
+	var front: float = facing.dot(nearest)
+	var right: float = facing.cross(Vector3.UP).dot(nearest)
+	var bearing: String = ("FRENTE" if front >= 0.0 else "ATRÁS") if absf(front) >= absf(right) else ("DIREITA" if right >= 0.0 else "ESQUERDA")
+	lp.present_bioscan(total_threats, elite_threats, bearing, roundi(sqrt(nearest_dist)))
 	if play_audio and not DisplayServer.get_name().to_lower().contains("headless"):
 		AudioManager.play_sfx(&"ui_click", 0.05)
 	queue_redraw()
@@ -56,20 +54,6 @@ func trigger_bio_scanner_pulse(play_audio: bool = true) -> int:
 func _process(delta: float) -> void:
 	if visible and _match_world != null:
 		_sweep_angle = wrapf(_sweep_angle + delta * 1.45, 0.0, TAU)
-		if bio_scanner_active:
-			var interval: float = 3.2 if (_match_world.map_root != null and _match_world.map_root.is_enclosed_map) else 4.6
-			_bio_pulse_timer += delta
-			if _bio_pulse_timer >= interval:
-				trigger_bio_scanner_pulse(false)
-			if _bio_pulse_progress < 1.0:
-				_bio_pulse_progress = minf(1.0, _bio_pulse_progress + delta * 0.88)
-			var keep_echoes: Array[Dictionary] = []
-			for ec: Dictionary in _bio_echoes:
-				var next_age: float = float(ec.get("age", 0.0)) + delta
-				if next_age < float(ec.get("max_age", 2.4)):
-					ec["age"] = next_age
-					keep_echoes.append(ec)
-			_bio_echoes = keep_echoes
 		queue_redraw()
 
 
@@ -114,6 +98,7 @@ func _draw() -> void:
 	elif woods:
 		var passage := Rect2(-4, BunkerWoods.DESCENT_START, 8, BunkerWoods.ASCENT_END - BunkerWoods.DESCENT_START)
 		_draw_rotated_world_rect(passage, center, radius, half_ext, cam_yaw, Color(0.73, 0.48, 0.22, 0.27), Color(1.0, 0.66, 0.34, 0.83), 1.0)
+		_draw_rotated_world_rect(BunkerWoods.LAB_AREA, center, radius, half_ext, cam_yaw, Color(0.2, 0.56, 0.65, 0.35), Color(0.38, 0.86, 0.92, 0.75), 1.0)
 		_draw_rotated_world_rect(BunkerWoods.BUNKER_FOOTPRINT, center, radius, half_ext, cam_yaw, Color(0.15, 0.36, 0.30, 0.60), Color(0.35, 0.77, 0.59, 0.72), 1.2)
 		for z: float in [BunkerWoods.DESCENT_START, BunkerWoods.ASCENT_END]:
 			var end_point: Vector2 = _world_to_circle(Vector3(0, 0, z), center, radius, half_ext, cam_yaw)
@@ -222,31 +207,10 @@ func _draw() -> void:
 		else:
 			draw_rect(Rect2(lpos - Vector2(2.4, 2.4), Vector2(4.8, 4.8)), Color(1.0, 0.85, 0.22), true)
 
-	# Inimigos e Bosses + Ecos do Pulso Bio-Scanner (estilo GTFO)
-	if bio_scanner_active and _bio_pulse_progress < 1.0:
-		var pulse_origin_px: Vector2 = _world_to_circle(_bio_pulse_origin_world, center, radius, half_ext, cam_yaw)
-		var max_inner_r: float = maxf(2.0, radius - pulse_origin_px.distance_to(center) - 2.0)
-		var pulse_r: float = clampf(_bio_pulse_progress * radius * 0.96, 4.0, max_inner_r)
-		var pulse_a: float = clampf((1.0 - _bio_pulse_progress) * 0.85, 0.0, 0.85)
-		draw_arc(pulse_origin_px, pulse_r, 0.0, TAU, 48, Color(0.22, 0.96, 0.70, pulse_a), 2.0)
-		draw_arc(center, clampf(_bio_pulse_progress * radius * 0.95, 4.0, radius - 2.0), 0.0, TAU, 56, Color(0.18, 0.88, 0.66, pulse_a * 0.45), 1.2)
-
-	for ec: Dictionary in _bio_echoes:
-		var ec_pos: Vector2 = _world_to_circle(ec["pos"] as Vector3, center, radius, half_ext, cam_yaw)
-		var ec_fade: float = clampf(1.0 - float(ec["age"]) / maxf(0.1, float(ec["max_age"])), 0.0, 1.0)
-		var ec_heavy: bool = bool(ec.get("is_heavy", false))
-		if ec_heavy:
-			var dr: float = 5.4 + (1.0 - ec_fade) * 3.5
-			var d_col := Color(1.0, 0.42, 0.16, ec_fade * 0.90) if bool(ec.get("is_boss", false)) else Color(0.26, 0.98, 0.72, ec_fade * 0.88)
-			draw_polyline(PackedVector2Array([
-				ec_pos + Vector2(0.0, -dr), ec_pos + Vector2(dr, 0.0),
-				ec_pos + Vector2(0.0, dr), ec_pos + Vector2(-dr, 0.0),
-				ec_pos + Vector2(0.0, -dr),
-			]), d_col, 1.4)
-		else:
-			draw_arc(ec_pos, 3.6 + (1.0 - ec_fade) * 2.2, 0.0, TAU, 14, Color(0.24, 0.95, 0.70, ec_fade * 0.72), 1.1)
-
-	for node: Node in get_tree().get_nodes_in_group(&"enemies"):
+	var radar_targets: Array[Node] = []
+	if _match_world.expedition == null or _match_world.expedition.can_build():
+		radar_targets = get_tree().get_nodes_in_group(&"enemies")
+	for node: Node in radar_targets:
 		var e := node as Node3D
 		if e == null or not is_instance_valid(e):
 			continue
@@ -304,10 +268,6 @@ func _draw() -> void:
 	if f != null:
 		var lbl_pos: Vector2 = center + north_dir * (radius - 14.0) - Vector2(4.0, -3.5)
 		draw_string(f, lbl_pos, "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.84, 0.34, 0.95))
-		if bio_scanner_active and last_bio_threat_count > 0:
-			var bio_txt: String = "BIO %d • ELITE %d" % [last_bio_threat_count, last_bio_elite_count]
-			var bw: float = f.get_string_size(bio_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 9).x
-			draw_string(f, Vector2(center.x - bw * 0.5, center.y + radius - 10.0), bio_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.28, 0.96, 0.72, 0.92))
 
 
 func _draw_laboratory_outline(center: Vector2, radius: float, extent: float, yaw: float) -> void:

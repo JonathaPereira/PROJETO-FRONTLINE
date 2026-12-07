@@ -154,8 +154,10 @@ func _physics_process(delta: float) -> void:
 				pierce_remaining -= 1
 				if hit_rid_variant is RID:
 					_hit_rids.append(hit_rid_variant as RID)
-				global_position = hit_pos + direction * 0.25
-				return
+				_traveled += from_pos.distance_to(hit_pos) + 0.25
+				if _traveled < max_range:
+					global_position = hit_pos + direction * 0.25
+					return
 
 		if visual_style == &"sniper" and not _sniper_beam_spawned:
 			_spawn_sniper_rail_beam(hit_pos)
@@ -240,8 +242,9 @@ func _present_direct_hit(collider: Object, hit: Dictionary, material: StringName
 	if not blocked_by_terrain:
 		var enemy := target as EnemyBase
 		if enemy != null:
-			critical = source_type == &"weapon" and not turret_ballistic and enemy.is_weakpoint_shape(int(hit.get("shape", -1)))
-			factor = enemy.projectile_damage_factor(direction, critical)
+			var shape_index: int = int(hit.get("shape", -1))
+			critical = source_type == &"weapon" and not turret_ballistic and enemy.is_weakpoint_shape(shape_index)
+			factor = enemy.projectile_damage_factor(direction, critical, shape_index)
 		if NetworkManager.is_host():
 			if factor < 1.0 and enemy is EnemyShieldbearer:
 				enemy.present_blocked_shot(hit_pos)
@@ -273,6 +276,8 @@ func _detonate_aoe(center_pos: Vector3) -> void:
 				_apply_elemental_statuses(n3d)
 				if n3d is PlayerSoldier:
 					(n3d as PlayerSoldier).apply_damage(damage, attacker_peer_id, source_type, _start_origin)
+				elif n3d is EnemyBase:
+					(n3d as EnemyBase).apply_damage(impact_damage(n3d), attacker_peer_id, source_type, false, false, &"explosion")
 				else:
 					n3d.call("apply_damage", impact_damage(n3d), attacker_peer_id, source_type)
 		for prop_node: Node in get_tree().get_nodes_in_group(&"destructible_props").duplicate():

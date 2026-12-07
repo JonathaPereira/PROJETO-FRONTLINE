@@ -135,6 +135,37 @@ var is_crouched: bool = false:
 			is_crouched = value
 			_apply_posture_capsule()
 
+# Nado, Mergulho e Oxigênio (Etapa 71 — replicados via ServerSync)
+const WATER_SHALLOW_DEPTH: float = 0.18
+const WATER_SWIM_DEPTH: float = 1.12
+const WATER_SHALLOW_SPEED_MULT: float = 0.78
+const SWIM_SPEED: float = 5.4
+const SWIM_SPRINT_MULT: float = 1.24
+const SWIM_VERTICAL_SPEED: float = 3.8
+const SWIM_DRAG: float = 4.6
+const SWIM_BUOYANCY: float = 0.75
+const SWIM_SURFACE_LEDGE_JUMP: float = 7.6
+const MAX_OXYGEN: float = 100.0
+const OXYGEN_DRAIN_PER_SEC: float = 7.5
+const OXYGEN_REGEN_PER_SEC: float = 28.0
+const DROWNING_DPS: float = 6.0
+
+var is_in_water: bool = false
+var is_swimming: bool = false
+var is_submerged: bool = false
+var oxygen: float = MAX_OXYGEN
+var water_surface_y: float = 0.0
+
+var _active_water_volumes: Array[Node] = []
+var _manual_water_override: bool = false
+var _swim_cycle: float = 0.0
+var _swim_stroke_audio_cd: float = 0.0
+var _camera_underwater_active: bool = false
+var _saved_fog_color: Color = Color.BLACK
+var _saved_fog_density: float = 0.0
+var _saved_fog_enabled: bool = false
+var _underwater_fog_overridden: bool = false
+
 var _weapon_mags: Array[int] = []
 var _fire_cooldown: float = 0.0
 var _reload_timer: float = 0.0
@@ -197,6 +228,11 @@ var last_shot_fx_tick_msec: int = 0
 var _walk_cycle: float = 0.0
 var _muzzle_flash_timer: float = 0.0
 var _recoil_offset: float = 0.0
+var _shot_recoil: float = 0.0
+var _shot_recoil_weapon: int = -1
+var _field_scanner: HandheldScanner
+var _field_scanner_mount: Node3D
+var _field_scanner_left: float = 0.0
 var _camera_trauma: float = 0.0
 var _prev_visual_pos: Vector3 = Vector3.ZERO
 var _last_visual_weapon_idx: int = -1
@@ -278,6 +314,8 @@ func _enter_tree() -> void:
 			^".:downed_timer",
 			^".:dash_cooldown_left",
 			^".:stamina",
+			^".:oxygen",
+			^".:water_surface_y",
 			^".:equip_1_cooldown_left",
 			^".:equip_2_cooldown_left",
 			^".:equipment_cooldown_multiplier",
@@ -307,6 +345,9 @@ func _enter_tree() -> void:
 			^".:is_dashing",
 			^".:is_sprinting",
 			^".:is_crouched",
+			^".:is_in_water",
+			^".:is_swimming",
+			^".:is_submerged",
 		]:
 			config.add_property(prop)
 			config.property_set_replication_mode(prop, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
@@ -363,6 +404,10 @@ func _exit_tree() -> void:
 	if is_local_owner() and not DisplayServer.get_name().to_lower().contains("headless"):
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _camera_underwater_active:
+		_camera_underwater_active = false
+		AudioManager.set_underwater_filter(false)
+		_apply_underwater_environment_fog(false)
 
 
 func _attach_soldier_and_weapons() -> void:
@@ -458,6 +503,13 @@ func _attach_soldier_and_weapons() -> void:
 
 			if skel != null and weapon_rig != null:
 				_setup_reload_arm_ik(skel)
+				for name_candidate: String in ["Hand.L", "mixamorig_LeftHand", "mixamorig:LeftHand", "LeftHand"]:
+					if skel.find_bone(name_candidate) >= 0:
+						var mount := BoneAttachment3D.new()
+						mount.bone_name = name_candidate
+						skel.add_child(mount)
+						_field_scanner_mount = mount
+						break
 
 			var pcol: Color = get_player_color()
 			if not using_inbox_soldier:
@@ -1070,21 +1122,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	if input_state != null and input_state.is_using_simulated_input():
 		return
 
-	if event is InputEventKey:
-		var kev := event as InputEventKey
-		if kev.pressed and not kev.echo and life_state == LifeState.ALIVE:
-			if kev.physical_keycode == KEY_L:
-				toggle_flashlight()
-				var vp_l := get_viewport()
-				if vp_l != null:
-					vp_l.set_input_as_handled()
-				return
-			elif kev.physical_keycode == KEY_J:
-				cycle_grenade_element()
-				var vp_j := get_viewport()
-				if vp_j != null:
-					vp_j.set_input_as_handled()
-				return
+	if life_state == LifeState.ALIVE:
+		if InputMap.has_action(&"toggle_flashlight") and event.is_action_pressed(&"toggle_flashlight", false):
+			toggle_flashlight()
+			var vp_l := get_viewport()
+			if vp_l != null:
+				vp_l.set_input_as_handled()
+			return
+		elif InputMap.has_action(&"cycle_grenade_element") and event.is_action_pressed(&"cycle_grenade_element", false):
+			cycle_grenade_element()
+			var vp_j := get_viewport()
+			if vp_j != null:
+				vp_j.set_input_as_handled()
+			return
 
 	if is_fps_mode():
 		if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -1092,8 +1142,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			var ads_sens_mult: float = lerpf(1.0, 0.55, get_ads_blend())
 			if is_sniper_ads_active():
 				ads_sens_mult *= clampf(_sniper_fov_mult_cur / 0.56, 0.28, 1.0)
-			var sens: float = FPS_MOUSE_BASE_SENS * SaveManager.get_fps_mouse_sensitivity() * ads_sens_mult
-			set_fps_angles(fps_yaw_rad - mm_fps.relative.x * sens, fps_pitch_rad - mm_fps.relative.y * sens)
+			var sens_mult: float = SettingsManager.get_mouse_sensitivity_multiplier() if SettingsManager != null else SaveManager.get_fps_mouse_sensitivity()
+			var y_sign: float = -1.0 if (SettingsManager != null and SettingsManager.invert_y) else 1.0
+			var sens: float = FPS_MOUSE_BASE_SENS * sens_mult * ads_sens_mult
+			set_fps_angles(fps_yaw_rad - mm_fps.relative.x * sens, fps_pitch_rad - mm_fps.relative.y * sens * y_sign)
 			if fps_viewmodel_rig != null:
 				fps_viewmodel_rig.feed_look_delta(mm_fps.relative.x, mm_fps.relative.y)
 		elif event is InputEventMouseButton:
@@ -1142,6 +1194,11 @@ func _process(delta: float) -> void:
 	if is_local_owner():
 		_sample_local_input()
 		_update_empty_trigger_audio()
+		if _field_scanner != null:
+			_field_scanner_left = maxf(0.0, _field_scanner_left - delta)
+			_field_scanner.visible = _field_scanner_left > 0.0 and not is_fps_mode() and not is_reloading
+			if _field_scanner.visible and camera_3d != null:
+				_field_scanner.look_at(camera_3d.global_position, Vector3.UP, true)
 	_update_reload_presentation(delta)
 	if is_local_owner():
 		_update_local_camera(delta)
@@ -1153,7 +1210,29 @@ func _process(delta: float) -> void:
 	_emit_local_state_if_changed()
 
 
+func present_bioscan(count: int, elite: int, bearing: String, distance: int) -> void:
+	if DisplayServer.get_name().to_lower().contains("headless"):
+		return
+	if is_fps_mode() and fps_viewmodel_rig != null:
+		fps_viewmodel_rig.present_scanner(count, elite, bearing, distance)
+		return
+	if _field_scanner == null:
+		_field_scanner = HandheldScanner.new()
+		var mount: Node3D = _field_scanner_mount if _field_scanner_mount != null else visual_rig
+		mount.add_child(_field_scanner)
+		if _field_scanner_mount != null:
+			var inverse_scale: float = 1.0 / maxf(0.001, mount.global_basis.get_scale().x)
+			_field_scanner.scale = Vector3.ONE * inverse_scale
+			_field_scanner.position.y = 0.055 * inverse_scale
+		else:
+			_field_scanner.position = Vector3(0.34, 1.28, 0.41)
+	_field_scanner.set_contacts(count, elite, bearing, distance)
+	_field_scanner_left = 2.5
+
+
 func _physics_process(delta: float) -> void:
+	if InputDeviceManager.match_loading:
+		return
 	if not NetworkManager.is_host():
 		_update_footstep_audio(delta)
 		return
@@ -1180,6 +1259,9 @@ func _physics_process(delta: float) -> void:
 
 	_process_timers(delta)
 	_process_movement_and_aim(delta)
+	var world := get_tree().get_first_node_in_group(&"match_world") as MatchWorld
+	if world != null and world.map_root.woods != null and world.map_root.woods.recover_if_outside(self):
+		return
 	_update_footstep_audio(delta)
 	_process_weapon(delta)
 	_process_equipments()
@@ -1412,6 +1494,8 @@ func _sample_mobility_and_weapons(using_pad: bool, view_held: bool) -> void:
 	var field_input: bool = can_move and not view_held
 	input_state.dash_pressed = field_input and (Input.is_action_pressed("dash") or (dash_chord and (click or crouch_click)))
 	input_state.crouch_pressed = field_input and right and not dash_chord
+	input_state.jump_held = field_input and Input.is_action_pressed("jump")
+	input_state.swim_look_pitch = fps_pitch_rad if is_fps_mode() else 0.0
 	if field_input and Input.is_action_just_pressed("jump"):
 		input_state.jump_sequence += 1
 
@@ -1726,14 +1810,14 @@ func _raycast_fps_center_aim() -> Vector3:
 	if is_inside_tree():
 		var w3d := get_world_3d()
 		if w3d != null and w3d.direct_space_state != null:
-			var q := PhysicsRayQueryParameters3D.create(eye_origin, eye_origin + fwd_dir * 140.0, 1 | 2 | EnemyBase.HITBOX_LAYER)
+			var q := PhysicsRayQueryParameters3D.create(eye_origin, eye_origin + fwd_dir * 180.0, 1 | 2 | EnemyBase.HITBOX_LAYER)
 			q.collide_with_areas = true
 			q.collide_with_bodies = true
 			q.exclude = excludes
 			var hit_3d: Dictionary = w3d.direct_space_state.intersect_ray(q)
 			if not hit_3d.is_empty():
 				return hit_3d["position"] as Vector3
-	return eye_origin + fwd_dir * 60.0
+	return eye_origin + fwd_dir * 180.0
 
 
 func _apply_fps_gamepad_look_and_assist(delta: float, raw_aim: Vector2) -> void:
@@ -1785,8 +1869,9 @@ func _apply_fps_gamepad_look_and_assist(delta: float, raw_aim: Vector2) -> void:
 	var ads_pad_mult: float = lerpf(1.0, 0.55, get_ads_blend())
 	if is_sniper_ads_active():
 		ads_pad_mult *= clampf(_sniper_fov_mult_cur / 0.56, 0.28, 1.0)
+	var y_sign_pad: float = -1.0 if (SettingsManager != null and SettingsManager.invert_y) else 1.0
 	var next_yaw: float = fps_yaw_rad - look_vec.x * FPS_GAMEPAD_YAW_SPEED * aim_sens * slowdown * ads_pad_mult * delta
-	var next_pitch: float = fps_pitch_rad - look_vec.y * FPS_GAMEPAD_PITCH_SPEED * aim_sens * slowdown * ads_pad_mult * delta
+	var next_pitch: float = fps_pitch_rad - look_vec.y * y_sign_pad * FPS_GAMEPAD_PITCH_SPEED * aim_sens * slowdown * ads_pad_mult * delta
 	if fps_viewmodel_rig != null and look_vec.length_squared() > 0.001:
 		fps_viewmodel_rig.feed_look_delta(look_vec.x * 16.0, look_vec.y * 16.0)
 
@@ -1902,7 +1987,8 @@ func _update_local_camera(delta: float) -> void:
 	if fps_viewmodel_rig != null and is_local_owner():
 		var vm_vis: bool = is_fps_mode() and life_state == LifeState.ALIVE and mounted_turret_uid <= 0
 		fps_viewmodel_rig.set_visible_fps(vm_vis)
-		fps_viewmodel_rig.set_ads_state(is_ads_active)
+		fps_viewmodel_rig.set_swim_lowered(is_swimming)
+		fps_viewmodel_rig.set_ads_state(is_ads_active and not is_swimming)
 		fps_viewmodel_rig.update_rig(
 			delta,
 			fps_camera_3d,
@@ -1914,6 +2000,8 @@ func _update_local_camera(delta: float) -> void:
 			active_weapon_index,
 			_reload_visual_progress
 		)
+	if is_local_owner():
+		_update_camera_underwater_state()
 
 
 func _get_spectator_target_position() -> Vector3:
@@ -1925,6 +2013,7 @@ func _get_spectator_target_position() -> Vector3:
 
 func _process_timers(delta: float) -> void:
 	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
+	_shot_recoil *= exp(-delta * FPSViewmodelRig.WEAPON_RECOVERY[active_weapon_index])
 	dash_cooldown_left = maxf(0.0, dash_cooldown_left - delta)
 	equip_1_cooldown_left = maxf(0.0, equip_1_cooldown_left - delta)
 	equip_2_cooldown_left = maxf(0.0, equip_2_cooldown_left - delta)
@@ -2002,6 +2091,56 @@ func _process_movement_and_aim(delta: float) -> void:
 		map_speed_mult = float(mw_ref.map_root.player_speed_multiplier)
 		map_dash_mult = float(mw_ref.map_root.player_dash_cd_multiplier)
 
+	_update_water_state_server(delta)
+
+	if is_swimming:
+		# Nado livre em 3D (água funda >= 1.12m): gravidade desativada, flutuabilidade suave + arrasto fluido
+		is_crouched = false
+		is_dashing = false
+		_dash_timer = 0.0
+		var swim_spd: float = SWIM_SPEED * (SWIM_SPRINT_MULT if input_state.sprint_pressed else 1.0)
+		var swim_dir := move_vec
+		var vert_cmd: float = 0.0
+		if input_state.is_fps_aim and move_vec.length_squared() > 0.01:
+			# Olhar para baixo + frente mergulha; olhar para cima + frente sobe
+			var forward_xz := Vector3(-sin(aim_yaw), 0.0, -cos(aim_yaw))
+			if absf(forward_xz.dot(move_vec.normalized())) > 0.25:
+				var pitch_sin: float = clampf(sin(input_state.swim_look_pitch), -0.85, 0.85)
+				vert_cmd += pitch_sin * move_vec.length()
+		if input_state.jump_held:
+			vert_cmd += 1.0
+		if input_state.crouch_pressed:
+			vert_cmd -= 1.0
+
+		var target_swim_vel := Vector3(swim_dir.x * swim_spd, clampf(vert_cmd, -1.0, 1.0) * SWIM_VERTICAL_SPEED, swim_dir.z * swim_spd)
+		# Flutuabilidade bem suave em repouso (permite explorar o fundo mergulhado sem empurrar rápido para cima)
+		var depth_now: float = water_surface_y - global_position.y
+		if absf(vert_cmd) < 0.05 and depth_now > WATER_SWIM_DEPTH + 0.12 and not is_submerged:
+			target_swim_vel.y += SWIM_BUOYANCY * 0.45
+		if depth_now < WATER_SWIM_DEPTH + 0.06 and target_swim_vel.y > 0.0:
+			target_swim_vel.y = 0.0
+
+		# Impulso vertical na superfície próximo a bordas/rampas para saída rápida da água
+		if jump_requested and depth_now <= WATER_SWIM_DEPTH + 0.45 and (is_on_wall() or is_on_floor() or move_vec.length_squared() > 0.05):
+			velocity.y = SWIM_SURFACE_LEDGE_JUMP
+			velocity.x = lerpf(velocity.x, move_vec.x * swim_spd * 1.15, 0.65)
+			velocity.z = lerpf(velocity.z, move_vec.z * swim_spd * 1.15, 0.65)
+		else:
+			var drag_rate: float = SWIM_DRAG * (2.6 if target_swim_vel.length_squared() > 0.04 else 1.4)
+			velocity = velocity.move_toward(target_swim_vel, drag_rate * delta * 3.2)
+
+		_recover_stamina(delta)
+		move_and_slide()
+		var swim_min_y: float = _get_map_min_floor_y()
+		if global_position.y < swim_min_y:
+			global_position.y = swim_min_y
+
+		var to_aim_sw: Vector3 = input_state.aim_world_pos - global_position
+		to_aim_sw.y = 0.0
+		if to_aim_sw.length_squared() > 0.02:
+			aim_yaw = atan2(to_aim_sw.x, to_aim_sw.z)
+		return
+
 	if input_state.crouch_pressed and _dash_timer <= 0.0:
 		is_crouched = true
 	elif is_crouched and _has_headroom_to_stand():
@@ -2016,7 +2155,8 @@ func _process_movement_and_aim(delta: float) -> void:
 			_dash_dir = Vector3(sin(aim_yaw), 0.0, cos(aim_yaw)).normalized()
 		_trigger_dash_fx_rpc.rpc(_dash_dir)
 
-	var eff_speed: float = _get_roguelike_stat(&"player", &"move_speed_mult", MOVE_SPEED) * map_speed_mult * _hazard_move_mult
+	var shallow_mult: float = WATER_SHALLOW_SPEED_MULT if (is_in_water and not is_swimming) else 1.0
+	var eff_speed: float = _get_roguelike_stat(&"player", &"move_speed_mult", MOVE_SPEED) * map_speed_mult * _hazard_move_mult * shallow_mult
 	is_dashing = _dash_timer > 0.0
 	var grounded: bool = is_on_floor()
 	_coyote_left = JUMP_COYOTE if grounded else maxf(_coyote_left - delta, 0.0)
@@ -2057,8 +2197,9 @@ func _process_movement_and_aim(delta: float) -> void:
 	else:
 		velocity.y = -0.5
 	move_and_slide()
-	if global_position.y < 0.0:
-		global_position.y = 0.0
+	var floor_min_y: float = _get_map_min_floor_y()
+	if global_position.y < floor_min_y:
+		global_position.y = floor_min_y
 
 	var to_aim: Vector3 = input_state.aim_world_pos - global_position
 	to_aim.y = 0.0
@@ -2128,7 +2269,7 @@ func _process_weapon(_delta: float) -> void:
 		_start_reload(w_data)
 		return
 
-	if is_reloading:
+	if is_reloading or is_swimming:
 		return
 
 	if ammo_in_mag <= 0:
@@ -2225,9 +2366,15 @@ func _fire_weapon(w_data: WeaponData) -> void:
 	_fire_cooldown = 1.0 / maxf(0.1, eff_rate)
 
 	var aim_dir := Vector3(sin(aim_yaw), 0.0, cos(aim_yaw)).normalized()
-	var spread_rad: float = deg_to_rad(w_data.spread_degrees)
-	if input_state != null and input_state.is_fps_aim and input_state.is_ads:
-		spread_rad *= 0.45
+	if _shot_recoil_weapon != active_weapon_index:
+		_shot_recoil = 0.0
+		_shot_recoil_weapon = active_weapon_index
+	var ads: bool = input_state != null and input_state.is_fps_aim and input_state.is_ads
+	var kick: float = FPSViewmodelRig.WEAPON_KICK[active_weapon_index] * get_recoil_multiplier()
+	var spread_rad: float = deg_to_rad(w_data.spread_degrees * (1.0 + _shot_recoil))
+	_shot_recoil = minf(_shot_recoil + kick * (0.33 if ads else 0.51), 1.6)
+	if ads:
+		spread_rad *= 0.24 if w_data.id == &"assault_rifle" else 0.45
 		if is_crouched:
 			spread_rad *= 0.84
 	var yaw_jitter: float = randf_range(-spread_rad * 0.5, spread_rad * 0.5)
@@ -2366,7 +2513,11 @@ func _throw_frag_grenade(equip_data: EquipmentData) -> void:
 
 func _deploy_portable_mine(equip_data: EquipmentData) -> void:
 	var forward_dir := Vector3(sin(aim_yaw), 0.0, cos(aim_yaw)).normalized()
-	var mine_pos := Vector3(global_position.x + forward_dir.x * 1.4, 0.0, global_position.z + forward_dir.z * 1.4)
+	var ahead: Vector3 = global_position + forward_dir * 1.4
+	var query := PhysicsRayQueryParameters3D.create(ahead + Vector3.UP * 0.5, ahead - Vector3.UP * 1.4, 1 | 2)
+	query.exclude = [get_rid()]
+	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
+	var mine_pos: Vector3 = hit.get("position", global_position)
 	var match_world := get_tree().get_first_node_in_group(&"match_world")
 	if match_world != null and match_world.has_method("spawn_mine_server"):
 		match_world.call("spawn_mine_server", peer_id, mine_pos, equip_data)
@@ -2396,6 +2547,9 @@ func _process_interaction(delta: float) -> void:
 			interaction_progress = 0.0
 			if match_world.has_method("on_player_revived"):
 				match_world.call("on_player_revived", peer_id, downed_ally.peer_id, downed_ally.global_position)
+		return
+
+	if match_world.map_root.woods != null and match_world.map_root.woods.try_unlock_lab(self):
 		return
 
 	var near_relay := _find_nearest_active_relay()
@@ -2812,6 +2966,8 @@ func get_nearby_context_prompt(core_node: CoreMachine, my_scrap: int, using_game
 	var ctrl_key: String = "Segurar [X]" if using_gamepad else "[G]"
 	if _find_nearest_downed_ally() != null:
 		return "Segure %s para REANIMAR aliado abatido" % interact_key
+	if world != null and world.map_root.woods != null and world.map_root.woods.can_unlock_lab(self):
+		return "%s  ABRIR LABORATÓRIO B-07" % interact_key
 	var near_relay := _find_nearest_active_relay()
 	if near_relay != null:
 		return "Segure %s para ATIVAR RELÉ DE COMUNICAÇÃO (%d%%)" % [interact_key, roundi(near_relay.activation_progress * 100.0)]
@@ -3016,7 +3172,7 @@ func _update_visuals(delta: float) -> void:
 		aim_yaw,
 		clampf(smooth_speed / MOVE_SPEED, 0.0, 1.0) if (_is_locomoting and delta > 0.0) else 0.0
 	)
-	if _has_external_soldier and _soldier_anim_tree != null and life_state == LifeState.ALIVE and not dashing_vis and mounted_turret_uid <= 0 and interaction_progress <= 0.02:
+	if _has_external_soldier and _soldier_anim_tree != null and life_state == LifeState.ALIVE and not dashing_vis and not is_swimming and mounted_turret_uid <= 0 and interaction_progress <= 0.02:
 		if not _soldier_anim_tree.active:
 			_soldier_anim_tree.active = true
 		var want_b2: Vector2 = gait["blend_2d"] as Vector2
@@ -3028,6 +3184,15 @@ func _update_visuals(delta: float) -> void:
 		var firing_now: bool = (input_state != null and input_state.is_firing) or mounted_turret_uid > 0
 		if life_state == LifeState.DOWNED:
 			AssetSwapHelper.play_best_animation(_soldier_anim_player, ["Death", "Idle_Neutral", "Idle"], false, 0.16, 1.0)
+		elif is_swimming:
+			var swim_cands: Array[String]
+			if is_submerged:
+				swim_cands = ["dive", "Dive", "swim_move", "Swim_Move", "Swimming", "Walk", "Idle"]
+			elif _is_locomoting:
+				swim_cands = ["swim_move", "Swim_Move", "Swimming", "Walk", "Idle"]
+			else:
+				swim_cands = ["swim_idle", "Swim_Idle", "Treading_Water", "Idle_Neutral", "Idle"]
+			AssetSwapHelper.play_best_animation(_soldier_anim_player, swim_cands, true, 0.20, 0.92 if _is_locomoting else 0.72)
 		elif dashing_vis:
 			AssetSwapHelper.play_best_animation(_soldier_anim_player, ["Roll", "Run"], true, 0.06, 1.65)
 		elif mounted_turret_uid > 0:
@@ -3093,8 +3258,23 @@ func _update_visuals(delta: float) -> void:
 			visual_rig.position.y = -0.35
 			visual_rig.rotation.x = deg_to_rad(68.0)
 			visual_rig.rotation.z = 0.0
+		elif is_swimming:
+			# Fallback procedural de nado/mergulho em 3ª pessoa (sincronizado via ServerSync no Co-op)
+			_swim_cycle += delta * (5.6 if _is_locomoting else 2.6)
+			if _is_locomoting and is_local_owner():
+				_swim_stroke_audio_cd = maxf(0.0, _swim_stroke_audio_cd - delta)
+				if _swim_stroke_audio_cd <= 0.0:
+					_swim_stroke_audio_cd = 0.62
+					AudioManager.play_swim_stroke(global_position)
+			var target_swim_pitch: float = deg_to_rad(72.0 if is_submerged else (58.0 if _is_locomoting else 22.0))
+			var target_swim_roll: float = sin(_swim_cycle) * (0.18 if _is_locomoting else 0.06)
+			_visual_lean_x = lerpf(_visual_lean_x, target_swim_pitch, minf(1.0, delta * 8.0))
+			_visual_lean_z = lerpf(_visual_lean_z, target_swim_roll, minf(1.0, delta * 8.0))
+			visual_rig.position.y = lerpf(visual_rig.position.y, 0.58 + sin(_swim_cycle * 0.7) * 0.06, minf(1.0, delta * 8.0))
+			visual_rig.rotation.x = _visual_lean_x
+			visual_rig.rotation.z = _visual_lean_z
 		else:
-			visual_rig.position.y = 0.0
+			visual_rig.position.y = lerpf(visual_rig.position.y, 0.0, minf(1.0, delta * 14.0))
 			var want_lean_x: float = 0.22 if dashing_vis else 0.0
 			var want_lean_z: float = 0.0
 			if not dashing_vis and _is_locomoting and delta > 0.0:
@@ -3138,7 +3318,9 @@ func _parse_peer_id_from_name(node_name: String) -> int:
 
 func play_synchronized_shot_fx(w_idx: int, muzzle_world_pos: Vector3, _shot_dir: Vector3 = Vector3.FORWARD) -> void:
 	_muzzle_flash_timer = 0.055
-	_recoil_offset = 0.14
+	var stability: float = get_recoil_multiplier()
+	var kick: float = FPSViewmodelRig.WEAPON_KICK[clampi(w_idx, 0, FPSViewmodelRig.WEAPON_KICK.size() - 1)] * stability
+	_recoil_offset = 0.14 * kick
 	if _muzzle_star_rig != null:
 		_muzzle_star_rig.rotation.z = randf_range(0.0, TAU)
 	var sfx_id: StringName = AudioManager.get_weapon_fire_sfx_id(w_idx)
@@ -3149,10 +3331,9 @@ func play_synchronized_shot_fx(w_idx: int, muzzle_world_pos: Vector3, _shot_dir:
 	last_shot_fx_sfx_id = sfx_id
 	last_shot_fx_tick_msec = now_ms
 	if is_local_owner():
-		var trauma: float = 0.16 if w_idx >= 2 else 0.07
-		add_camera_trauma(trauma)
+		add_camera_trauma(0.075 * kick)
 		if is_fps_mode() and fps_viewmodel_rig != null:
-			fps_viewmodel_rig.trigger_fire(w_idx)
+			fps_viewmodel_rig.trigger_fire(w_idx, stability)
 		AudioManager.play_sfx(sfx_id, 0.05, 0.0, peer_id)
 	else:
 		AudioManager.play_sfx_3d(sfx_id, muzzle_world_pos, 0.06, 0.0, peer_id)
@@ -3160,6 +3341,10 @@ func play_synchronized_shot_fx(w_idx: int, muzzle_world_pos: Vector3, _shot_dir:
 		var eject_right := Vector3(-cos(aim_yaw), 0.0, sin(aim_yaw))
 		var eject_point: Vector3 = global_position + Vector3.UP * (1.08 if is_crouched else 1.43) + eject_right * 0.24
 		AudioManager.schedule_casing(self, eject_point, eject_right, is_local_owner())
+
+
+func get_recoil_multiplier() -> float:
+	return _get_roguelike_stat(&"weapon", &"recoil_mult", 1.0)
 
 
 @rpc("authority", "call_local", "unreliable")
@@ -3343,3 +3528,130 @@ func _spawn_dash_afterimage() -> void:
 	var tw := create_tween()
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.24)
 	tw.tween_callback(ghost.queue_free)
+
+
+func enter_water(surface_y: float, volume: Node = null) -> void:
+	if volume != null:
+		if not _active_water_volumes.has(volume):
+			_active_water_volumes.append(volume)
+		_manual_water_override = false
+	else:
+		_manual_water_override = true
+	water_surface_y = surface_y
+	_evaluate_water_depths_now()
+
+
+func exit_water(volume: Node = null) -> void:
+	if volume != null:
+		_active_water_volumes.erase(volume)
+	else:
+		_active_water_volumes.clear()
+		_manual_water_override = false
+	if _active_water_volumes.is_empty() and not _manual_water_override:
+		is_in_water = false
+		is_swimming = false
+		is_submerged = false
+	else:
+		_evaluate_water_depths_now()
+
+
+func _evaluate_water_depths_now() -> void:
+	var best_sy: float = water_surface_y
+	var inside_any: bool = _manual_water_override
+	var idx: int = _active_water_volumes.size() - 1
+	while idx >= 0:
+		var v: Node = _active_water_volumes[idx]
+		if not is_instance_valid(v):
+			_active_water_volumes.remove_at(idx)
+		elif v.has_method(&"get_surface_y"):
+			best_sy = float(v.call(&"get_surface_y"))
+			inside_any = true
+		idx -= 1
+
+	# Fallback espacial para teletransportes/testes dentro de WaterVolumes sem aguardar broadphase
+	if not inside_any and is_inside_tree():
+		for node: Node in get_tree().get_nodes_in_group(&"water_volumes"):
+			if node is WaterVolume and (node as WaterVolume).contains_world_point(global_position + Vector3(0.0, 0.35, 0.0)):
+				best_sy = (node as WaterVolume).get_surface_y()
+				inside_any = true
+				break
+
+	if not inside_any:
+		is_in_water = false
+		is_swimming = false
+		is_submerged = false
+		return
+
+	water_surface_y = best_sy
+	var depth: float = water_surface_y - global_position.y
+	is_in_water = depth >= WATER_SHALLOW_DEPTH
+	is_swimming = depth >= WATER_SWIM_DEPTH
+	var eye_y: float = global_position.y + get_posture_eye_height()
+	is_submerged = is_in_water and (eye_y < water_surface_y - 0.04)
+
+
+func _update_water_state_server(delta: float) -> void:
+	_evaluate_water_depths_now()
+	if is_submerged and life_state == LifeState.ALIVE:
+		oxygen = maxf(0.0, oxygen - OXYGEN_DRAIN_PER_SEC * delta)
+		if oxygen <= 0.0:
+			apply_hazard_damage(DROWNING_DPS * delta, &"drowning")
+	else:
+		oxygen = minf(MAX_OXYGEN, oxygen + OXYGEN_REGEN_PER_SEC * delta)
+
+
+func is_camera_submerged() -> bool:
+	if not is_inside_tree():
+		return false
+	var cam: Camera3D = get_active_camera()
+	if cam == null:
+		return is_submerged
+	var cam_pos: Vector3 = cam.global_position
+	for node: Node in get_tree().get_nodes_in_group(&"water_volumes"):
+		if node is WaterVolume:
+			var wv := node as WaterVolume
+			if wv.contains_world_point(cam_pos) and cam_pos.y < wv.get_surface_y() - 0.02:
+				return true
+	return is_submerged and is_fps_mode() and cam_pos.y < water_surface_y - 0.02
+
+
+func _update_camera_underwater_state() -> void:
+	if DisplayServer.get_name().to_lower().contains("headless"):
+		return
+	var under_now: bool = is_camera_submerged() and life_state != LifeState.DEAD_WAITING_ROUND
+	if under_now == _camera_underwater_active:
+		return
+	_camera_underwater_active = under_now
+	AudioManager.set_underwater_filter(under_now)
+	_apply_underwater_environment_fog(under_now)
+
+
+func _apply_underwater_environment_fog(under_now: bool) -> void:
+	if not is_inside_tree():
+		return
+	var env_node := get_tree().root.find_child("WorldEnvironment", true, false) as WorldEnvironment
+	if env_node == null or env_node.environment == null:
+		return
+	var env: Environment = env_node.environment
+	if under_now:
+		if not _underwater_fog_overridden:
+			_saved_fog_enabled = env.fog_enabled
+			_saved_fog_color = env.fog_light_color
+			_saved_fog_density = env.fog_density
+			_underwater_fog_overridden = true
+		env.fog_enabled = true
+		env.fog_light_color = Color(0.05, 0.28, 0.38)
+		env.fog_density = 0.085
+	elif _underwater_fog_overridden:
+		env.fog_enabled = _saved_fog_enabled
+		env.fog_light_color = _saved_fog_color
+		env.fog_density = _saved_fog_density
+		_underwater_fog_overridden = false
+
+
+func _get_map_min_floor_y() -> float:
+	if not is_inside_tree():
+		return 0.0
+	if not _active_water_volumes.is_empty() or not get_tree().get_nodes_in_group(&"water_volumes").is_empty():
+		return -3.8
+	return 0.0

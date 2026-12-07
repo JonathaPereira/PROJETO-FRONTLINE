@@ -197,7 +197,7 @@ func _execute_explosion_server() -> void:
 		var dist: float = Vector2(diff.x, diff.z).length()
 		if dist <= BLAST_RADIUS and absf(diff.y) <= 3.6:
 			var falloff: float = lerpf(1.0, 0.55, clampf(dist / BLAST_RADIUS, 0.0, 1.0))
-			enemy.apply_damage(ENEMY_BLAST_DAMAGE * falloff, _last_attacker_peer_id, &"barrel_explosion", false, false)
+			enemy.apply_damage(ENEMY_BLAST_DAMAGE * falloff, _last_attacker_peer_id, &"barrel_explosion", false, false, &"explosion")
 			if is_instance_valid(enemy):
 				enemy.apply_burn(12.0, 3.5, _last_attacker_peer_id)
 				var push := Vector3(diff.x, 0.0, diff.z)

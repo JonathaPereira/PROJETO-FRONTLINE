@@ -25,7 +25,7 @@ var _surge_blend: float = 0.0
 
 
 func setup(p_pos: Vector3, p_next_map_id: StringName, p_next_map_name: String) -> void:
-	position = Vector3(p_pos.x, 0.0, p_pos.z)
+	position = p_pos
 	next_map_id = p_next_map_id
 	next_map_name = p_next_map_name
 	if _label_3d != null:
@@ -357,7 +357,7 @@ func _physics_process(delta: float) -> void:
 		if p.life_state == PlayerSoldier.LifeState.ALIVE:
 			alive_total += 1
 			var dist_xz: float = Vector2(p.global_position.x - global_position.x, p.global_position.z - global_position.z).length()
-			if dist_xz <= ACTIVATION_RADIUS:
+			if dist_xz <= ACTIVATION_RADIUS and absf(p.global_position.y - global_position.y) <= 2.0:
 				inside_count += 1
 
 	if inside_count <= 0:

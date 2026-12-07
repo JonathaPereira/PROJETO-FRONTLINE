@@ -67,6 +67,11 @@ var _pause_cam_mode_btn: Button = null
 var _weapon_role_lbl: Label = null
 var _ammo_bar: ProgressBar = null
 var _stamina_bar: ProgressBar = null
+var _oxygen_bar: ProgressBar = null
+var _oxygen_lbl: Label = null
+var _underwater_overlay: ColorRect = null
+var _underwater_mat: ShaderMaterial = null
+var _underwater_blend: float = 0.0
 var _weapon_slot_cards: Array[PanelContainer] = []
 var _weapon_slot_labels: Array[Label] = []
 var _card_picker_backdrop: ColorRect = null
@@ -333,9 +338,10 @@ func _exit_tree() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not InputDeviceManager.is_gameplay_input_blocked() and minimap != null and event is InputEventKey:
-		var kev_bio := event as InputEventKey
-		if kev_bio.pressed and not kev_bio.echo and kev_bio.physical_keycode == KEY_H:
+	if InputDeviceManager.match_loading:
+		return
+	if not InputDeviceManager.is_gameplay_input_blocked() and minimap != null:
+		if InputMap.has_action(&"bio_scanner_pulse") and event.is_action_pressed(&"bio_scanner_pulse", false):
 			minimap.trigger_bio_scanner_pulse(true)
 			get_viewport().set_input_as_handled()
 			return
@@ -447,7 +453,7 @@ func _apply_custom_styles() -> void:
 
 	scoreboard_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.04, 0.06, 0.09, 0.94), FrontlineTheme.ACCENT_CYAN, 2, 6, 18, 14))
 	card_picker_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.04, 0.06, 0.11, 0.97), FrontlineTheme.ACCENT_AMBER, 2, 6, 20, 16))
-	pause_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.04, 0.06, 0.10, 0.97), FrontlineTheme.ACCENT_CYAN, 2, 6, 22, 18))
+	pause_panel.add_theme_stylebox_override("panel", SettingsContentView.make_box(Color(0.052, 0.058, 0.064, 0.94), SettingsContentView.AMBER_HEX, 2, 2, 22, 18))
 	result_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.04, 0.06, 0.09, 0.96), FrontlineTheme.ACCENT_AMBER, 2, 6, 22, 18))
 	boss_bar_panel.add_theme_stylebox_override("panel", FrontlineTheme.make_panel_style(Color(0.09, 0.04, 0.06, 0.94), FrontlineTheme.ACCENT_RED, 2, 5, 12, 6))
 	boss_hp_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(FrontlineTheme.ACCENT_RED))
@@ -537,7 +543,7 @@ func _process(delta: float) -> void:
 
 	# Menu de pausa (Esc / Xbox Menu quando não está em modo construção)
 	var build_active: bool = _match_world != null and _match_world.building_manager != null and _match_world.building_manager.is_build_mode
-	if not result_panel.visible and not card_picker_panel.visible and not opt_open and not build_active:
+	if not InputDeviceManager.match_loading and not result_panel.visible and not card_picker_panel.visible and not opt_open and not build_active:
 		if Input.is_action_just_pressed("pause"):
 			pause_panel.visible = not pause_panel.visible
 			if pause_panel.visible:
@@ -554,7 +560,7 @@ func _process(delta: float) -> void:
 		(Input.is_action_pressed("equip_slot_1") and Input.is_action_just_pressed("equip_slot_2"))
 		or (Input.is_action_pressed("equip_slot_2") and Input.is_action_just_pressed("equip_slot_1"))
 	)
-	if (Input.is_action_just_pressed("skip_prep") or skip_combo_gamepad) and not card_picker_panel.visible and not pause_panel.visible and not opt_open and not InputDeviceManager.weapon_wheel_open:
+	if not InputDeviceManager.match_loading and (Input.is_action_just_pressed("skip_prep") or skip_combo_gamepad) and not card_picker_panel.visible and not pause_panel.visible and not opt_open and not InputDeviceManager.weapon_wheel_open:
 		if _current_phase_id == WaveDirector.Phase.PREPARATION or _current_phase_id == WaveDirector.Phase.INTERMISSION:
 			_on_skip_prep_pressed()
 
@@ -657,6 +663,23 @@ func _refresh_local_player_bars() -> void:
 	if _stamina_bar != null:
 		_stamina_bar.visible = p.life_state == PlayerSoldier.LifeState.ALIVE and p.stamina < PlayerSoldier.MAX_STAMINA - 0.1
 		_stamina_bar.value = p.stamina
+	if _oxygen_bar != null and _oxygen_lbl != null:
+		var show_o2: bool = p.life_state == PlayerSoldier.LifeState.ALIVE and (p.is_submerged or p.oxygen < PlayerSoldier.MAX_OXYGEN - 0.5)
+		_oxygen_bar.visible = show_o2
+		_oxygen_lbl.visible = show_o2
+		if show_o2:
+			_oxygen_bar.value = p.oxygen
+			var low_o2: bool = p.oxygen < 28.0
+			_oxygen_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(FrontlineTheme.ACCENT_RED if low_o2 else Color(0.20, 0.88, 1.0)))
+			_oxygen_lbl.text = "O₂ FÔLEGO  %d%%" % roundi(p.oxygen)
+			_oxygen_lbl.modulate = FrontlineTheme.ACCENT_RED if low_o2 else Color(0.55, 0.94, 1.0)
+	if _underwater_overlay != null and _underwater_mat != null:
+		var cam_under: bool = p.is_camera_submerged() and p.life_state == PlayerSoldier.LifeState.ALIVE
+		var tgt_u: float = 1.0 if cam_under else 0.0
+		_underwater_blend = lerpf(_underwater_blend, tgt_u, 0.22)
+		_underwater_overlay.visible = _underwater_blend > 0.01
+		_underwater_mat.set_shader_parameter("intensity", _underwater_blend)
+		_underwater_mat.set_shader_parameter("oxygen_ratio", clampf(p.oxygen / PlayerSoldier.MAX_OXYGEN, 0.0, 1.0))
 	if _marksman_badge_lbl != null:
 		var streak: int = p.marksman_streak
 		_marksman_badge_lbl.visible = p.life_state == PlayerSoldier.LifeState.ALIVE and streak > 0
@@ -1082,7 +1105,17 @@ func _rebuild_weapon_draft_picker() -> void:
 		var w_icon := HUDTacticalIcon.new()
 		w_icon.custom_minimum_size = Vector2(96, 48)
 		w_icon.set_icon(WEAPON_ICON_IDS[w_idx], Color(0.95, 0.97, 1.0, 0.96), e_col)
-		icon_center.add_child(w_icon)
+		var icons := HBoxContainer.new()
+		icons.alignment = BoxContainer.ALIGNMENT_CENTER
+		icon_center.add_child(icons)
+		icons.add_child(w_icon)
+		var emblem := CardElementEmblem.new()
+		emblem.element = {PlayerSoldier.WEAPON_ELEM_BURN: &"fire", PlayerSoldier.WEAPON_ELEM_SHOCK: &"shock",
+			PlayerSoldier.WEAPON_ELEM_CRYO: &"ice"}.get(e_mode, &"")
+		emblem.tint = e_col
+		emblem.custom_minimum_size = Vector2(66, 64)
+		emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icons.add_child(emblem)
 
 		var title_lbl := Label.new()
 		title_lbl.text = str(opt.get("title", "ARMA ELEMENTAL")).to_upper()
@@ -1146,6 +1179,43 @@ func _build_weapon_hud_enhancements() -> void:
 	_stamina_bar.hide()
 	soldier_vbox.add_child(_stamina_bar)
 	soldier_vbox.move_child(_stamina_bar, 1)
+
+	_oxygen_lbl = Label.new()
+	_oxygen_lbl.name = "OxygenLabel"
+	_oxygen_lbl.add_theme_font_size_override("font_size", 10)
+	_oxygen_lbl.text = "O₂ FÔLEGO 100%"
+	_oxygen_lbl.hide()
+	soldier_vbox.add_child(_oxygen_lbl)
+	soldier_vbox.move_child(_oxygen_lbl, 2)
+
+	_oxygen_bar = ProgressBar.new()
+	_oxygen_bar.name = "OxygenBar"
+	_oxygen_bar.tooltip_text = "Oxigênio"
+	_oxygen_bar.custom_minimum_size.y = 5.0
+	_oxygen_bar.max_value = PlayerSoldier.MAX_OXYGEN
+	_oxygen_bar.value = PlayerSoldier.MAX_OXYGEN
+	_oxygen_bar.show_percentage = false
+	_oxygen_bar.add_theme_stylebox_override("fill", FrontlineTheme.make_bar_fill(Color(0.20, 0.88, 1.0)))
+	_oxygen_bar.hide()
+	soldier_vbox.add_child(_oxygen_bar)
+	soldier_vbox.move_child(_oxygen_bar, 3)
+
+	if _underwater_overlay == null and not DisplayServer.get_name().to_lower().contains("headless"):
+		_underwater_overlay = ColorRect.new()
+		_underwater_overlay.name = "UnderwaterOverlay"
+		_underwater_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_underwater_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_underwater_overlay.color = Color.WHITE
+		_underwater_overlay.visible = false
+		var u_sh := load("res://assets/shaders/underwater_overlay.gdshader") as Shader
+		if u_sh != null:
+			_underwater_mat = ShaderMaterial.new()
+			_underwater_mat.shader = u_sh
+			_underwater_mat.set_shader_parameter("intensity", 0.0)
+			_underwater_mat.set_shader_parameter("oxygen_ratio", 1.0)
+			_underwater_overlay.material = _underwater_mat
+		add_child(_underwater_overlay)
+		move_child(_underwater_overlay, 0)
 
 	_marksman_badge_lbl = Label.new()
 	_marksman_badge_lbl.name = "MarksmanBadge"
@@ -1412,9 +1482,12 @@ func _rebuild_card_picker() -> void:
 		var card_panel := PanelContainer.new()
 		card_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var rarity_col: Color = _get_rarity_color(c_data.rarity)
+		var element: StringName = _get_card_element(c_data)
+		var accent: Color = {&"fire": Color("ff894f"), &"shock": Color("ffe07d"), &"ice": Color("7de9ff")}.get(element, rarity_col)
+		var card_tint: Color = Color(0.038, 0.056, 0.082).lerp(accent, 0.09)
 		card_panel.add_theme_stylebox_override(
 			"panel",
-			FrontlineTheme.make_panel_style(Color(0.06, 0.09, 0.14, 0.98), rarity_col, 2, 6, 14, 12)
+			FrontlineTheme.make_panel_style(card_tint, rarity_col, 2, 8, 14, 12)
 		)
 
 		var vbox := VBoxContainer.new()
@@ -1444,20 +1517,30 @@ func _rebuild_card_picker() -> void:
 		var emblem_center := CenterContainer.new()
 		vbox.add_child(emblem_center)
 		var emblem_box := PanelContainer.new()
-		emblem_box.custom_minimum_size = Vector2(92, 54)
+		emblem_box.custom_minimum_size = Vector2(140, 64)
 		emblem_box.add_theme_stylebox_override(
 			"panel",
-			FrontlineTheme.make_panel_style(Color(rarity_col.r * 0.12, rarity_col.g * 0.14, rarity_col.b * 0.20, 0.95), rarity_col * Color(1, 1, 1, 0.8), 2, 6, 6, 4)
+			FrontlineTheme.make_panel_style(Color(0.025, 0.038, 0.055).lerp(accent, 0.13), Color(accent, 0.64), 1, 7, 8, 3)
 		)
+		var emblem_content := VBoxContainer.new()
+		emblem_content.add_theme_constant_override("separation", 0)
+		emblem_box.add_child(emblem_content)
+		if not element.is_empty():
+			var artwork := CardElementEmblem.new()
+			artwork.element = element
+			artwork.tint = accent
+			artwork.custom_minimum_size.y = 63
+			artwork.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			emblem_content.add_child(artwork)
 		var emblem_lbl := Label.new()
-		emblem_lbl.text = _get_category_emblem(c_data)
+		emblem_lbl.text = {&"fire": "FOGO", &"shock": "RAIO", &"ice": "GELO"}.get(element, _get_category_emblem(c_data))
 		emblem_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		emblem_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		emblem_lbl.add_theme_font_size_override("font_size", 20)
+		emblem_lbl.add_theme_font_size_override("font_size", 13 if not element.is_empty() else 20)
 		if disp_f != null:
 			emblem_lbl.add_theme_font_override("font", disp_f)
-		emblem_lbl.modulate = rarity_col
-		emblem_box.add_child(emblem_lbl)
+		emblem_lbl.modulate = accent
+		emblem_content.add_child(emblem_lbl)
 		emblem_center.add_child(emblem_box)
 
 		# 3. Título da Carta
@@ -1531,16 +1614,20 @@ func _rebuild_card_picker() -> void:
 		_card_buttons[0].grab_focus()
 
 
-func _get_category_emblem(c_data: CardData) -> String:
+func _get_card_element(c_data: CardData) -> StringName:
 	for m: StatModifierData in c_data.modifiers:
 		if m == null:
 			continue
 		if m.granted_tags.has(&"element_ice"):
-			return "❄ GELO"
+			return &"ice"
 		if m.granted_tags.has(&"element_fire"):
-			return "🔥 FOGO"
-		if m.granted_tags.has(&"element_electric"):
-			return "⚡ RAIO"
+			return &"fire"
+		if m.granted_tags.has(&"element_electric") or m.granted_tags.has(&"element_shock"):
+			return &"shock"
+	return &""
+
+
+func _get_category_emblem(c_data: CardData) -> String:
 	match c_data.category:
 		CardData.CardCategory.WEAPON:
 			return "⚔ ARMA"
@@ -1580,6 +1667,8 @@ func _build_card_stat_pills(c_data: CardData) -> Array[String]:
 			pills.append("%s%d%% RAIO AoE" % [sign_s, pct])
 		elif stat_n == "crit_mult":
 			pills.append("%s%d%% CRÍTICO" % [sign_s, pct])
+		elif stat_n == "recoil_mult":
+			pills.append("%s%d%% RECUO" % [sign_s, pct])
 		elif stat_n == "move_speed_mult":
 			pills.append("%s%d%% VELOC." % [sign_s, pct])
 		elif stat_n == "dash_cd_mult":
